@@ -9,7 +9,7 @@ on:
 
 permissions:
   issues: read
-  discussions: write
+  discussions: read
   contents: read
 
 concurrency:
@@ -25,3 +25,4 @@ jobs:
       - run: python3 .github/task-graph/render.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_TOKEN: ${{ secrets.TASK_GRAPH_TOKEN }}

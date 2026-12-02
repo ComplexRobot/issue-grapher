@@ -46,13 +46,14 @@ flowchart LR
    - `.github/task-graph/config.json`
 2. Create a label named `task`.
 3. Turn on Discussions for the repo. It needs an `Announcements` category, which GitHub's default set includes.
-4. Push to `main`. The push changes files under `.github/task-graph/`, so it starts a run. You can also start one by hand with `gh workflow run task-graph.yml` or the "Run workflow" button.
+4. Create a fine-grained personal access token whose repository access includes your repo and whose repository permission `Discussions` is `Read and write`. Save it as an Actions repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. GitHub lets the workflow's own token create a discussion but refuses to let it edit one, so the run uses this token for both writes. The token acts as the account that owns it. A discussion the run creates has that account as its author, and an edit is recorded under that account while the author stays the same. Create the token from an account that can post in `Announcements` and edit a discussion another account created, such as the repo owner or an admin. Without the secret, a run that has to create or edit the discussion fails with an error that names `TASK_GRAPH_TOKEN`. A token with an expiry date stops working on that date: from then on a run that has to create or edit the discussion fails with an error ending in `GitHub GraphQL returned HTTP 401` until you save a new token in the secret.
+5. Push to `main`. The push changes files under `.github/task-graph/`, so it starts a run. You can also start one by hand with `gh workflow run task-graph.yml` or the "Run workflow" button.
 
-`render.py` is Python 3 and uses only the standard library. The workflow declares its own permissions: `issues: read`, `discussions: write` and `contents: read`.
+`render.py` is Python 3 and uses only the standard library. The workflow declares its own permissions: `issues: read`, `discussions: read` and `contents: read`. It reads with its own token and writes the discussion with `TASK_GRAPH_TOKEN`.
 
 The run finds its discussion again by its category and by the marker `<!-- task-graph:generated -->` on the first line of the body. Never edit that body by hand, because the next run overwrites it. GitHub has no API to pin a discussion. The repo owner can pin it by hand.
 
-Each run prints one line: `created discussion #N`, `updated discussion #N` or `unchanged discussion #N`.
+Each run prints one line: `created discussion #N`, `updated discussion #N` or `unchanged discussion #N`. A run that fails prints one line to stderr that starts with `error:` and exits with status 1.
 
 ## Mark status
 
@@ -103,7 +104,7 @@ Default colours:
 | `blocked` | `#fee2e2` | `#dc2626` | `#7f1d1d` |
 | `external` | `#e5e7eb` | `#6b7280` | `#1f2937` |
 
-To preview the body without writing anything, run this with a token that can read issues:
+To preview the body without writing anything, run this with a token that can read issues. It does not need `TASK_GRAPH_TOKEN`:
 
 ```
 GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 .github/task-graph/render.py --dry-run

@@ -358,6 +358,7 @@ class Api:
 
     def __init__(self, environ):
         self.token = environ.get('GITHUB_TOKEN', '')
+        self.write_token = (environ.get('TASK_GRAPH_TOKEN') or '').strip()
         repository = environ.get('GITHUB_REPOSITORY', '')
         if not self.token:
             raise Fail('GITHUB_TOKEN is not set')
@@ -370,10 +371,11 @@ class Api:
     def __repr__(self):
         return f'Api({self.owner}/{self.name})'
 
-    def query(self, op, document, **variables):
+    def query(self, op, document, _token=None, **variables):
         """Run one GraphQL document; fail, naming `op`, on HTTP errors or an `errors` array."""
         try:
-            response = transport(self.url, self.token, {'query': document, 'variables': variables})
+            response = transport(self.url, _token or self.token,
+                                 {'query': document, 'variables': variables})
         except Fail as error:
             raise Fail(f'{op}: {error}') from None
         if not isinstance(response, dict):
@@ -384,6 +386,13 @@ class Api:
         if not isinstance(response.get('data'), dict):
             raise Fail(f'{op}: GitHub GraphQL returned no data')
         return response['data']
+
+    def mutate(self, op, document, **variables):
+        """Run a mutation with TASK_GRAPH_TOKEN; fail, naming `op`, when it is not set."""
+        if not self.write_token:
+            raise Fail(f'{op}: TASK_GRAPH_TOKEN is not set. The workflow token cannot edit a '
+                       'discussion. Add a TASK_GRAPH_TOKEN repository secret, see the README.')
+        return self.query(op, document, _token=self.write_token, **variables)
 
     def repository(self, op, document, **variables):
         """Run a query rooted at repository(owner, name) and return that object."""
@@ -481,12 +490,12 @@ def write_discussion(api, settings, body):
         raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
     found = find_discussion(api, ids[0])
     if found is None:
-        data = api.query('createDiscussion', CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
-                         title=settings['title'], body=body)
+        data = api.mutate('createDiscussion', CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
+                          title=settings['title'], body=body)
         return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
     if same_body(found.get('body') or '', body):
         return f'unchanged discussion #{found["number"]}'
-    data = api.query('updateDiscussion', UPDATE_MUTATION, discussionId=found['id'], body=body)
+    data = api.mutate('updateDiscussion', UPDATE_MUTATION, discussionId=found['id'], body=body)
     return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
 
 

@@ -42,4 +42,4 @@ A missing key uses its default. `theme`: `default`, `base`, `dark`, `forest`, `n
 An unknown key fails the run, and the error names the key and the allowed keys. These values also fail the run, and the error names the key, the value and what is allowed: an unknown `theme`, `look`, `layout` or `direction`, a colour that is neither a hex value nor a word of letters such as a CSS colour name, a `title_max` that is not an integer of 1 or more, and an empty label or discussion string.
 
 ## Permissions
-The workflow declares `issues: read`, `discussions: write` and `contents: read`, and passes `github.token` as `GITHUB_TOKEN`.
+The workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes `github.token` as `GITHUB_TOKEN` for reads. The `TASK_GRAPH_TOKEN` secret, a token with Discussions read and write, creates and edits the discussion.
