@@ -1,0 +1,27 @@
+name: Task graph
+
+on:
+  issues:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/task-graph/**"]
+
+permissions:
+  issues: read
+  discussions: write
+  contents: read
+
+concurrency:
+  group: task-graph
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 .github/task-graph/render.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

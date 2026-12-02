@@ -1,0 +1,519 @@
+#!/usr/bin/env python3
+"""Draw the repo's task issues as a Mermaid graph in one generated discussion."""
+import argparse
+import copy
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+CONFIG_PATH = Path(__file__).with_name('config.json')
+MARKER = '<!-- task-graph:generated -->'
+EMPTY_BODY = MARKER + '\nNo task issues yet'
+MAX_DIAGRAM = 50000
+MAX_EDGES = 500
+MAX_BODY = 65536
+HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
+STATUSES = ('done', 'in_progress', 'ready', 'blocked', 'external')
+
+DEFAULTS = {
+    'theme': 'neutral',
+    'look': 'classic',
+    'layout': 'dagre',
+    'direction': 'LR',
+    'title_max': 60,
+    'labels': {'task': 'task', 'in_progress': 'in-progress'},
+    'discussion': {'category': 'Announcements', 'title': 'Task graph'},
+    'colors': {
+        'done': {'fill': '#d1fae5', 'stroke': '#15803d', 'color': '#064e3b'},
+        'in_progress': {'fill': '#fef3c7', 'stroke': '#b45309', 'color': '#78350f'},
+        'ready': {'fill': '#dbeafe', 'stroke': '#2563eb', 'color': '#1e3a8a'},
+        'blocked': {'fill': '#fee2e2', 'stroke': '#dc2626', 'color': '#7f1d1d'},
+        'external': {'fill': '#e5e7eb', 'stroke': '#6b7280', 'color': '#1f2937'},
+    },
+}
+CHOICES = {
+    'theme': ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
+              'redux', 'redux-dark', 'redux-color', 'redux-dark-color'),
+    'look': ('classic', 'handDrawn', 'neo'),
+    'layout': ('dagre', 'elk'),
+    'direction': ('LR', 'RL', 'TB', 'BT'),
+}
+COLOR_RE = re.compile(r'#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+')
+
+ISSUES_QUERY = '''
+query($owner: String!, $name: String!, $label: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    issues(first: 100, after: $after, labels: [$label], states: [OPEN, CLOSED],
+           orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id number title url state stateReason
+        labels(first: 100) { nodes { name } }
+        blockedBy(first: 50) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number title url state stateReason repository { nameWithOwner } }
+        }
+      }
+    }
+  }
+}
+'''
+BLOCKED_BY_QUERY = '''
+query($id: ID!, $after: String) {
+  node(id: $id) {
+    ... on Issue {
+      blockedBy(first: 50, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { number title url state stateReason repository { nameWithOwner } }
+      }
+    }
+  }
+}
+'''
+CATEGORIES_QUERY = '''
+query($owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    id
+    hasDiscussionsEnabled
+    discussionCategories(first: 100) { nodes { id name } }
+  }
+}
+'''
+DISCUSSIONS_QUERY = '''
+query($owner: String!, $name: String!, $categoryId: ID!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    discussions(first: 100, after: $after, categoryId: $categoryId,
+                orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id number closed body }
+    }
+  }
+}
+'''
+CREATE_MUTATION = '''
+mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) {
+  createDiscussion(input: {repositoryId: $repositoryId, categoryId: $categoryId,
+                           title: $title, body: $body}) {
+    discussion { number }
+  }
+}
+'''
+UPDATE_MUTATION = '''
+mutation($discussionId: ID!, $body: String!) {
+  updateDiscussion(input: {discussionId: $discussionId, body: $body}) {
+    discussion { number }
+  }
+}
+'''
+
+
+class Fail(Exception):
+    """An expected failure; main() prints its message as one line."""
+
+
+# ---------- config ----------
+
+def load_config(path=CONFIG_PATH):
+    """Read config.json (absent file means all defaults) and validate it."""
+    try:
+        raw = json.loads(Path(path).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        raw = {}
+    except ValueError as error:
+        raise Fail(f'{Path(path).name} is not valid JSON: {error}') from None
+    return validate_config(raw)
+
+
+def validate_config(raw):
+    """Merge `raw` over DEFAULTS key by key and reject bad values."""
+    config = merge(DEFAULTS, raw, '')
+    for key, allowed in CHOICES.items():
+        if config[key] not in allowed:
+            bad(key, config[key], ', '.join(allowed))
+    title_max = config['title_max']
+    if isinstance(title_max, bool) or not isinstance(title_max, int) or title_max < 1:
+        bad('title_max', title_max, 'an integer of 1 or more')
+    for group in ('labels', 'discussion'):
+        for key, value in config[group].items():
+            if not isinstance(value, str) or not value.strip():
+                bad(f'{group}.{key}', value, 'a non-empty string')
+    for status, parts in config['colors'].items():
+        for key, value in parts.items():
+            if not isinstance(value, str) or not COLOR_RE.fullmatch(value):
+                bad(f'colors.{status}.{key}', value,
+                    'a hex colour such as #1f2937 or a CSS colour name')
+    return config
+
+
+def merge(defaults, raw, prefix):
+    """Return `defaults` overlaid with `raw`, falling back per missing key."""
+    if not isinstance(raw, dict):
+        bad(prefix.rstrip('.') or '(top level)', raw, 'a JSON object')
+    unknown = sorted(set(raw) - set(defaults))
+    if unknown:
+        raise Fail(f'config.json: unknown key "{prefix}{unknown[0]}"; '
+                   f'allowed keys: {", ".join(defaults)}')
+    merged = {}
+    for key, default in defaults.items():
+        if key not in raw:
+            merged[key] = copy.deepcopy(default)
+        elif isinstance(default, dict):
+            merged[key] = merge(default, raw[key], f'{prefix}{key}.')
+        else:
+            merged[key] = raw[key]
+    return merged
+
+
+def bad(key, value, allowed):
+    """Raise a config error naming the key, the bad value and what is allowed."""
+    raise Fail(f'config.json: bad value {json.dumps(value)} for "{key}"; allowed: {allowed}')
+
+
+# ---------- render ----------
+
+def mermaid_text(text):
+    """Escape a title for a quoted Mermaid label; `$` stops KaTeX math."""
+    text = re.sub(r'[\x00-\x1f\x7f]+', ' ', text)
+    text = text.replace('#', '#35;')
+    text = text.replace('&', '#38;')
+    text = text.replace('"', '#quot;')
+    text = text.replace('<', '#lt;').replace('>', '#gt;')
+    text = text.replace('`', '#96;')
+    text = text.replace('\\', '#92;')
+    text = text.replace('%', '#37;')
+    text = text.replace('$', '#36;')
+    text = text.replace(':', '#58;')
+    return break_mentions(text)
+
+
+def markdown_text(text):
+    """Escape a title for Markdown link text so it stays plain text."""
+    text = re.sub(r'[\x00-\x1f\x7f]+', ' ', text)
+    text = re.sub(r'([\\`*_\[\]|~$])', r'\\\1', text)
+    text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+    return break_mentions(text)
+
+
+def break_mentions(text):
+    """Put a zero-width space after every @ so no user is mentioned."""
+    return text.replace('@', '@\u200b')
+
+
+def is_hidden(item):
+    """Closed as not planned or duplicate."""
+    return item['state'] == 'CLOSED' and item.get('stateReason') in HIDDEN_REASONS
+
+
+def status_of(issue, in_progress_label):
+    """Status of a task issue: hidden, done, in_progress, blocked or ready."""
+    if issue['state'] == 'CLOSED':
+        return 'hidden' if is_hidden(issue) else 'done'
+    if in_progress_label.lower() in (label.lower() for label in issue['labels']):
+        return 'in_progress'
+    if any(b['state'] == 'OPEN' for b in issue['blockedBy']):
+        return 'blocked'
+    return 'ready'
+
+
+def node_key(item, repo):
+    """Sort and identity key: same-repo items first, then by repo and number."""
+    other = item['repo'].lower() != repo.lower()
+    return (other, item['repo'].lower() if other else '', item['number'])
+
+
+def node_id(key, tasks, others):
+    """Mermaid id: i<n> for a task, x<n> for an external issue of this repo,
+    x<k>_<n> for issue n of the k-th other repo in `others`."""
+    other, other_repo, number = key
+    if other:
+        return f'x{others.index(other_repo) + 1}_{number}'
+    return f'i{number}' if number in tasks else f'x{number}'
+
+
+def prefix(item, repo):
+    """'#n' for the repo itself, 'owner/repo#n' for another repo."""
+    other = node_key(item, repo)[0]
+    return f'{item["repo"]}#{item["number"]}' if other else f'#{item["number"]}'
+
+
+def link(item, repo):
+    """Markdown link to an issue, with an escaped title."""
+    return f'[{prefix(item, repo)} {markdown_text(item["title"])}]({item["url"]})'
+
+
+def render(issues, config):
+    """Return the discussion body for the task issues in `issues`."""
+    status = {i['number']: status_of(i, config['labels']['in_progress']) for i in issues}
+    tasks = {i['number']: i for i in issues if status[i['number']] != 'hidden'}
+    if not tasks:
+        return EMPTY_BODY
+    repo = issues[0]['repo']
+    nodes, edges = {}, set()
+    for task in tasks.values():
+        nodes[node_key(task, repo)] = (task, status[task['number']])
+        for blocker in task['blockedBy']:
+            key = node_key(blocker, repo)
+            internal = not key[0] and blocker['number'] in status
+            if (internal and status[blocker['number']] == 'hidden') or is_hidden(blocker):
+                continue
+            if not internal:
+                nodes[key] = (blocker, 'external')
+            edges.add((node_key(task, repo), key))
+    if len(edges) > MAX_EDGES:
+        raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}')
+    diagram = diagram_text(nodes, edges, repo, tasks, config)
+    if len(diagram) > MAX_DIAGRAM:
+        raise Fail(f'diagram has {len(diagram)} characters, over the limit of {MAX_DIAGRAM}')
+    body = '\n'.join([
+        MARKER,
+        'This discussion is generated by the task-graph workflow from the issues labelled '
+        f'"{markdown_text(config["labels"]["task"])}". Edits by hand will be overwritten.',
+        '',
+        '```mermaid',
+        front_matter(config) + diagram + '```',
+        '',
+        legend(config),
+        '',
+        lists(tasks, status, repo),
+    ])
+    if len(body) > MAX_BODY:
+        raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}')
+    return body
+
+
+def front_matter(config):
+    """The Mermaid front-matter block with theme, look and layout."""
+    return (f'---\nconfig:\n  theme: {config["theme"]}\n  look: {config["look"]}\n'
+            f'  layout: {config["layout"]}\n---\n')
+
+
+def diagram_text(nodes, edges, repo, tasks, config):
+    """Flowchart text after the front matter: nodes, edges, clicks and classes."""
+    others = sorted({key[1] for key in nodes if key[0]})
+    ids = {key: node_id(key, tasks, others) for key in nodes}
+    lines = [f'flowchart {config["direction"]}']
+    for key in sorted(nodes):
+        item = nodes[key][0]
+        title = mermaid_text(item['title'][:config['title_max']])
+        lines.append(f'  {ids[key]}["{prefix(item, repo)} {title}"]')
+    for blocked, blocker in sorted(edges):
+        lines.append(f'  {ids[blocker]} --> {ids[blocked]}')
+    for key in sorted(nodes):
+        lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
+    for name in STATUSES:
+        c = config['colors'][name]
+        lines.append(f'  classDef {name} fill:{c["fill"]},stroke:{c["stroke"]},color:{c["color"]}')
+    for name in STATUSES:
+        members = [ids[k] for k in sorted(nodes) if nodes[k][1] == name]
+        if members:
+            lines.append(f'  class {",".join(members)} {name}')
+    return '\n'.join(lines) + '\n'
+
+
+def legend(config):
+    """One paragraph explaining colours and arrows."""
+    task = markdown_text(config['labels']['task'])
+    in_progress = markdown_text(config['labels']['in_progress'])
+    return ('**Legend:** **done** closed as completed · **in progress** open and labelled '
+            f'"{in_progress}" · **ready** open with every blocker closed · **blocked** waiting '
+            f'on an open blocker · **external** a blocker without the "{task}" label or in '
+            'another repo. Arrows point from the blocker to the issue it blocks. Issues closed '
+            'as not planned or duplicate are hidden.')
+
+
+def lists(tasks, status, repo):
+    """Ready, In progress and Blocked lists, then a collapsed Done list."""
+    def group(name):
+        return [tasks[n] for n in sorted(tasks) if status[n] == name]
+
+    def section(title, items, waits=False):
+        lines = [f'### {title}', '']
+        for item in items:
+            line = f'- {link(item, repo)}'
+            if waits:
+                open_blockers = sorted((b for b in item['blockedBy'] if b['state'] == 'OPEN'),
+                                       key=lambda b: node_key(b, repo))
+                line += ' waits on ' + ', '.join(link(b, repo) for b in open_blockers)
+            lines.append(line)
+        return lines + ([] if items else ['None.']) + ['']
+
+    done = group('done')
+    out = (section('Ready', group('ready')) + section('In progress', group('in_progress'))
+           + section('Blocked', group('blocked'), waits=True))
+    out += [f'<details><summary>Done ({len(done)})</summary>', '']
+    out += [f'- {link(item, repo)}' for item in done] or ['None.']
+    out += ['', '</details>']
+    return '\n'.join(out)
+
+
+# ---------- GitHub ----------
+
+class Api:
+    """Where and how to call GitHub's GraphQL API for one repository."""
+
+    def __init__(self, environ):
+        self.token = environ.get('GITHUB_TOKEN', '')
+        repository = environ.get('GITHUB_REPOSITORY', '')
+        if not self.token:
+            raise Fail('GITHUB_TOKEN is not set')
+        if repository.count('/') != 1 or not all(repository.split('/')):
+            raise Fail('GITHUB_REPOSITORY must be set as owner/repo')
+        self.owner, self.name = repository.split('/')
+        self.url = environ.get('GITHUB_GRAPHQL_URL') or (
+            (environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/') + '/graphql')
+
+    def __repr__(self):
+        return f'Api({self.owner}/{self.name})'
+
+    def query(self, document, **variables):
+        """Run one GraphQL document; fail on HTTP errors or an `errors` array."""
+        response = transport(self.url, self.token, {'query': document, 'variables': variables})
+        if not isinstance(response, dict):
+            raise Fail('GitHub GraphQL returned a response that is not a JSON object')
+        if response.get('errors'):
+            messages = [str(e.get('message', e)) if isinstance(e, dict) else str(e)
+                        for e in response['errors']]
+            raise Fail('GitHub GraphQL errors: ' + '; '.join(messages))
+        if not isinstance(response.get('data'), dict):
+            raise Fail('GitHub GraphQL returned no data')
+        return response['data']
+
+    def repository(self, document, **variables):
+        """Run a query rooted at repository(owner, name) and return that object."""
+        data = self.query(document, owner=self.owner, name=self.name, **variables)
+        if not data.get('repository'):
+            raise Fail(f'repository {self.owner}/{self.name} not found')
+        return data['repository']
+
+
+def transport(url, token, payload):
+    """POST a GraphQL payload with urllib and return the decoded JSON."""
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST')
+    request.add_header('Authorization', f'bearer {token}')
+    request.add_header('Content-Type', 'application/json')
+    request.add_header('User-Agent', 'task-graph')
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as error:
+        raise Fail(f'GitHub GraphQL returned HTTP {error.code}') from None
+    except OSError as error:
+        raise Fail(f'GitHub GraphQL request failed: {getattr(error, "reason", error)}') from None
+    except ValueError:
+        raise Fail('GitHub GraphQL returned a response that is not JSON') from None
+
+
+def nodes_of(connection):
+    """Non-null nodes of a GraphQL connection."""
+    return [node for node in (connection or {}).get('nodes') or [] if node]
+
+
+def has_next(connection):
+    """True when a connection says another page exists."""
+    info = (connection or {}).get('pageInfo') or {}
+    return bool(info.get('hasNextPage') and info.get('endCursor'))
+
+
+def fetch_issues(api, label):
+    """Every open and closed issue with `label`, with all its blockers."""
+    issues, after = [], None
+    while True:
+        repository = api.repository(ISSUES_QUERY, label=label, after=after)
+        connection = repository.get('issues')
+        for node in nodes_of(connection):
+            issues.append(issue_record(api, node, repository['nameWithOwner']))
+        if not has_next(connection):
+            return sorted(issues, key=lambda i: i['number'])
+        after = connection['pageInfo']['endCursor']
+
+
+def issue_record(api, node, repo):
+    """Plain dict for one issue, paging its blockedBy list to the end."""
+    connection = node.get('blockedBy')
+    blockers = nodes_of(connection)
+    while has_next(connection):
+        data = api.query(BLOCKED_BY_QUERY, id=node['id'],
+                         after=connection['pageInfo']['endCursor'])
+        connection = (data.get('node') or {}).get('blockedBy')
+        blockers += nodes_of(connection)
+    return {
+        'number': node['number'], 'title': node['title'], 'url': node['url'],
+        'state': node['state'], 'stateReason': node.get('stateReason'), 'repo': repo,
+        'labels': [label['name'] for label in nodes_of(node.get('labels'))],
+        'blockedBy': [{
+            'number': b['number'], 'title': b['title'], 'url': b['url'], 'state': b['state'],
+            'stateReason': b.get('stateReason'),
+            'repo': (b.get('repository') or {}).get('nameWithOwner') or repo,
+        } for b in blockers],
+    }
+
+
+def write_discussion(api, settings, body):
+    """Create or update the graph discussion; return the one-line result."""
+    repository = api.repository(CATEGORIES_QUERY)
+    category = settings['category']
+    if not repository.get('hasDiscussionsEnabled'):
+        raise Fail(f'Discussions are disabled in {api.owner}/{api.name}; enable them and '
+                   f'keep a "{category}" category')
+    ids = [c['id'] for c in nodes_of(repository.get('discussionCategories'))
+           if c.get('name') == category]
+    if not ids:
+        raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
+    found = find_discussion(api, ids[0])
+    if found is None:
+        data = api.query(CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
+                         title=settings['title'], body=body)
+        return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
+    if same_body(found.get('body') or '', body):
+        return f'unchanged discussion #{found["number"]}'
+    data = api.query(UPDATE_MUTATION, discussionId=found['id'], body=body)
+    return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
+
+
+def find_discussion(api, category_id):
+    """Lowest-numbered open discussion of the category whose body starts with MARKER."""
+    after = None
+    while True:
+        repository = api.repository(DISCUSSIONS_QUERY, categoryId=category_id, after=after)
+        connection = repository.get('discussions')
+        matches = [d for d in nodes_of(connection)
+                   if not d.get('closed') and (d.get('body') or '').startswith(MARKER)]
+        if matches:
+            return min(matches, key=lambda d: d['number'])
+        if not has_next(connection):
+            return None
+        after = connection['pageInfo']['endCursor']
+
+
+def same_body(current, new):
+    """Compare bodies, ignoring CRLF line ends and trailing whitespace."""
+    return current.replace('\r\n', '\n').rstrip() == new.replace('\r\n', '\n').rstrip()
+
+
+def main(argv=None):
+    """Fetch, render and write; print one result line or one error line."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dry-run', action='store_true',
+                        help='print the body and change nothing')
+    args = parser.parse_args(argv)
+    try:
+        config = load_config()
+        api = Api(os.environ)
+        body = render(fetch_issues(api, config['labels']['task']), config)
+        print(body if args.dry_run else write_discussion(api, config['discussion'], body))
+    except Fail as error:
+        print(f'error: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
