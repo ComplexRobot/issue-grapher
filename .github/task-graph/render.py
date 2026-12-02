@@ -34,6 +34,10 @@ SHAPES = {'rectangle': '[]', 'rounded': '()', 'pill': '([])', 'hexagon': '{{}}',
           'slanted': '[//]', 'cylinder': '[()]', 'framed': '[[]]'}
 ARROWS = {'solid': '-->', 'dotted': '-.->', 'thick': '==>'}
 COLOR_RE = re.compile(r'#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+')
+# Mermaid words that break the diagram as a colour (the last three only as an arrow colour).
+RESERVED_COLOURS = ('end', 'default', 'graph', 'subgraph', 'class', 'classDef', 'linkStyle',
+                    'interpolate', 'flowchart', 'v', 'call', 'href', 'click')
+ELLIPSIS = '\u2026'
 # Font names of plain words: Mermaid drops a font list with a hyphen or a single quote.
 FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za-z][A-Za-z0-9]*'
                      r'(?: [A-Za-z][A-Za-z0-9]*)*)*')
@@ -52,8 +56,8 @@ def or_null(check):
     return (lambda v: v is None or check[0](v)), check[1] + ', or null'
 
 
-COLOUR = (lambda v: isinstance(v, str) and bool(COLOR_RE.fullmatch(v)),
-          'a hex colour such as #1f2937 or a CSS colour name')
+COLOUR = (lambda v: isinstance(v, str) and bool(COLOR_RE.fullmatch(v))
+          and v not in RESERVED_COLOURS, 'a hex colour such as #1f2937 or a CSS colour name')
 TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), 'a non-empty string')
 FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
         'font names such as Arial, Helvetica: letters, digits and spaces, split by commas')
@@ -75,9 +79,9 @@ OPTIONS = (
     ('font_family', 'Recursive Variable, Recursive, Arial, Helvetica', or_null(FONT),
      'front themeVariables.fontFamily: "{}"'),
     ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
-    ('show_numbers', True, (False, True), None),
+    ('show_numbers', False, (False, True), None),
     ('number_on_own_line', False, (False, True), None),
-    ('title_max', 60, number(1), None),
+    ('title_max', 25, number(1), None),
     ('labels.task', 'task', TEXT, None),
     ('labels.in_progress', 'in-progress', TEXT, None),
     ('discussion.category', 'Announcements', TEXT, None),
@@ -253,6 +257,13 @@ def plain(text):
     return re.sub(r'[\x00-\x1f\x7f]+', ' ', text).replace('@', '@\u200b')
 
 
+def shorten(title, size):
+    """`title` if it fits in `size` characters, else cut to fit with a closing `…`."""
+    if len(title) <= size:
+        return title
+    return re.sub(r'[\s\x00-\x1f\x7f]+$', '', title[:size - 1]) + ELLIPSIS
+
+
 def mermaid_text(text):
     """Escape a title for a quoted Mermaid label; `$` stops KaTeX math."""
     text = plain(text).replace('#', '#35;')
@@ -393,10 +404,11 @@ def diagram_text(nodes, edges, repo, config):
     lines = [f'flowchart {config["direction"]}']
     for key in keys:
         item, status = nodes[key]
-        label = mermaid_text(item['title'][:config['title_max']])
+        label = mermaid_text(shorten(item['title'], config['title_max']))
         if config['show_numbers']:
             # A real line break: `<br/>` makes Mermaid decode the escapes first.
             label = prefix(item, repo) + ('\n' if config['number_on_own_line'] else ' ') + label
+        label = label or ' '  # an empty label is a Mermaid syntax error
         shape = SHAPES[styles[status]['shape']]
         half = len(shape) // 2
         lines.append(f'  {ids[key]}{shape[:half]}"{label}"{shape[half:]}')

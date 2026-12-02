@@ -6,9 +6,9 @@
   "curve": "basis",
   "font_family": "Recursive Variable, Recursive, Arial, Helvetica",
   "font_size": null,
-  "show_numbers": true,
+  "show_numbers": false,
   "number_on_own_line": false,
-  "title_max": 60,
+  "title_max": 25,
   "labels": { "task": "task", "in_progress": "in-progress" },
   "discussion": { "category": "Announcements", "title": "Task graph" },
   "styles": {

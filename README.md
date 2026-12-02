@@ -17,11 +17,11 @@ config:
   themeCSS: "a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important}"
 ---
 flowchart LR
-  i2(["#2 Write design doc"])
-  i3(["#3 Set up CI pipeline"])
-  i4(["#4 Build input parser"])
-  i6(["#6 Add end-to-end tests"])
-  x9(["#9 Reserve package name on PyPI"])
+  i2(["Write design doc"])
+  i3(["Set up CI pipeline"])
+  i4(["Build input parser"])
+  i6(["Add end-to-end tests"])
+  x9(["Reserve package name on…"])
   i2 --> i4
   i3 --> i6
   i4 --> i6
@@ -108,11 +108,11 @@ A colour is a colour name such as `navy`, or a hex code such as `#1f2937`.
 |---|---|---|
 | `layout` | how boxes are arranged: `dagre`, `elk` | `dagre` |
 | `curve` | the shape of the arrows' lines: `basis`, `linear`, `step`, `stepAfter`, `monotoneX` | `basis` |
-| `font_family` | font names split by commas, using only letters, digits and spaces, or `null` for the theme's font | `Recursive Variable, Recursive, Arial, Helvetica` |
+| `font_family` | font names split by commas, each word starting with a letter and using only letters and digits, or `null` for the theme's font | `Recursive Variable, Recursive, Arial, Helvetica` |
 | `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
-| `show_numbers` | `true` shows the issue number before its title, `false` the title only | `true` |
+| `show_numbers` | `true` shows the issue number before its title, `false` the title only | `false` |
 | `number_on_own_line` | `true` puts the title on a line under the number. It does nothing while `show_numbers` is `false` | `false` |
-| `title_max` | a whole number, 1 or more. Longer titles are cut short in the chart | `60` |
+| `title_max` | a whole number, 1 or more. Longer titles are cut to that length in the chart, ending in `…` | `25` |
 | `labels.task` | the label that marks a task | `task` |
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
