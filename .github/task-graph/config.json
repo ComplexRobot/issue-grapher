@@ -7,10 +7,10 @@
   "labels": { "task": "task", "in_progress": "in-progress" },
   "discussion": { "category": "Announcements", "title": "Task graph" },
   "colors": {
-    "done": { "fill": "#d1fae5", "stroke": "#15803d", "color": "#064e3b" },
-    "in_progress": { "fill": "#fef3c7", "stroke": "#b45309", "color": "#78350f" },
-    "ready": { "fill": "#dbeafe", "stroke": "#2563eb", "color": "#1e3a8a" },
-    "blocked": { "fill": "#fee2e2", "stroke": "#dc2626", "color": "#7f1d1d" },
-    "external": { "fill": "#e5e7eb", "stroke": "#6b7280", "color": "#1f2937" }
+    "done": { "fill": "lightgreen", "stroke": "green", "color": "darkgreen" },
+    "in_progress": { "fill": "lemonchiffon", "stroke": "darkgoldenrod", "color": "saddlebrown" },
+    "ready": { "fill": "lightskyblue", "stroke": "mediumblue", "color": "navy" },
+    "blocked": { "fill": "lightpink", "stroke": "firebrick", "color": "darkred" },
+    "external": { "fill": "whitesmoke", "stroke": "gray", "color": "darkslategray" }
   }
 }
