@@ -19,30 +19,115 @@ MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
 STATUSES = ('done', 'in_progress', 'ready', 'blocked', 'external')
 
-DEFAULTS = {
-    'theme': 'neutral',
-    'look': 'classic',
-    'layout': 'dagre',
-    'direction': 'LR',
-    'title_max': 60,
-    'labels': {'task': 'task', 'in_progress': 'in-progress'},
-    'discussion': {'category': 'Announcements', 'title': 'Task graph'},
-    'colors': {
-        'done': {'fill': 'lightgreen', 'stroke': 'green', 'color': 'darkgreen'},
-        'in_progress': {'fill': 'lemonchiffon', 'stroke': 'darkgoldenrod', 'color': 'saddlebrown'},
-        'ready': {'fill': 'lightskyblue', 'stroke': 'mediumblue', 'color': 'navy'},
-        'blocked': {'fill': 'lightpink', 'stroke': 'firebrick', 'color': 'darkred'},
-        'external': {'fill': 'whitesmoke', 'stroke': 'gray', 'color': 'darkslategray'},
-    },
+# Default box colours per status (fill, border, text): CSS names, muted for a dark page.
+PALETTE = {
+    'done': ('darkolivegreen', 'palegreen', 'honeydew'),
+    'in_progress': ('saddlebrown', 'goldenrod', 'cornsilk'),
+    'ready': ('midnightblue', 'cornflowerblue', 'aliceblue'),
+    'blocked': ('maroon', 'lightcoral', 'mistyrose'),
+    'external': ('dimgray', 'gainsboro', 'white'),
 }
-CHOICES = {
-    'theme': ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
-              'redux', 'redux-dark', 'redux-color', 'redux-dark-color'),
-    'look': ('classic', 'handDrawn', 'neo'),
-    'layout': ('dagre', 'elk'),
-    'direction': ('LR', 'RL', 'TB', 'BT'),
-}
+THEMES = ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
+          'redux', 'redux-dark', 'redux-color', 'redux-dark-color')
+# Shape name -> Mermaid brackets; the label goes in the middle.
+SHAPES = {'rectangle': '[]', 'rounded': '()', 'pill': '([])', 'hexagon': '{{}}',
+          'slanted': '[//]', 'cylinder': '[()]', 'framed': '[[]]'}
+ARROWS = {'solid': '-->', 'dotted': '-.->', 'thick': '==>'}
+# Between number and title. A real line break: `<br/>` makes Mermaid decode the escapes first.
+NUMBER_GAP = {False: ' ', True: '\n'}
 COLOR_RE = re.compile(r'#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+')
+# Font names of plain words: Mermaid drops a font list with a hyphen or a single quote.
+FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za-z][A-Za-z0-9]*'
+                     r'(?: [A-Za-z][A-Za-z0-9]*)*)*')
+# Always sent: GitHub draws each box as a link; ask for no underline and the status's text colour.
+LINK_CSS = 'a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important}'
+
+
+def number(low, high=None):
+    """Check for a whole number from `low` up to `high` (no upper limit when None)."""
+    text = f'an integer from {low} to {high}' if high else f'an integer of {low} or more'
+    return (lambda v: type(v) is int and low <= v <= (high or v)), text
+
+
+def or_null(check):
+    """The same check, also accepting null (meaning: not set)."""
+    return (lambda v: v is None or check[0](v)), check[1] + ', or null'
+
+
+COLOUR = (lambda v: isinstance(v, str) and bool(COLOR_RE.fullmatch(v)),
+          'a hex colour such as #1f2937 or a CSS colour name')
+TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), 'a non-empty string')
+FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
+        'font names such as Arial, Helvetica: letters, digits and spaces, split by commas')
+
+# Every setting, in config.json order: (key, default, allowed, emit).
+# `*` is each status; its default is one value for all or a {status: value} dict.
+# `allowed` is a tuple of choices, a {choice: Mermaid text} dict, or a (check, description) pair.
+# `emit` is 'front <yaml path>: <text>' (front matter), 'css <text>' (the status's classDef) or
+# 'link <text>' (the arrows' linkStyle); `{}` takes the value or its Mermaid text, and null or
+# empty text adds nothing. Rows without `emit` are read where they are used.
+OPTIONS = (
+    ('theme', 'redux-dark', THEMES, 'front theme: {}'),
+    ('look', 'neo', ('classic', 'handDrawn', 'neo'), 'front look: {}'),
+    ('layout', 'dagre', ('dagre', 'elk'), 'front layout: {}'),
+    ('direction', 'LR', ('LR', 'RL', 'TB', 'BT'), None),
+    ('curve', 'basis', ('basis', 'linear', 'step', 'stepAfter', 'monotoneX'),
+     'front flowchart.curve: {}'),
+    # The redux themes' own font first, then fallbacks.
+    ('font_family', 'Recursive Variable, Recursive, Arial, Helvetica', or_null(FONT),
+     'front themeVariables.fontFamily: "{}"'),
+    ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
+    ('show_numbers', True, (False, True), None),
+    ('number_on_own_line', False, NUMBER_GAP, None),
+    ('title_max', 60, number(1), None),
+    ('labels.task', 'task', TEXT, None),
+    ('labels.in_progress', 'in-progress', TEXT, None),
+    ('discussion.category', 'Announcements', TEXT, None),
+    ('discussion.title', 'Task graph', TEXT, None),
+    ('styles.*.fill', {s: c[0] for s, c in PALETTE.items()}, COLOUR, 'css fill:{}'),
+    ('styles.*.border', {s: c[1] for s, c in PALETTE.items()}, COLOUR, 'css stroke:{}'),
+    ('styles.*.text', {s: c[2] for s, c in PALETTE.items()}, COLOUR, 'css color:{}'),
+    ('styles.*.shape', 'pill', SHAPES, None),
+    ('styles.*.border_width', 2, or_null(number(1, 10)), 'css stroke-width:{}px'),
+    ('styles.*.border_style', dict.fromkeys(STATUSES, 'solid') | {'external': 'dashed'},
+     {'solid': '', 'dashed': 'stroke-dasharray:5 5'}, 'css {}'),
+    ('styles.*.bold', False, {False: '', True: 'font-weight:bold'}, 'css {}'),
+    ('styles.*.italic', False, {False: '', True: 'font-style:italic'}, 'css {}'),
+    ('arrows.color', 'lightslategray', or_null(COLOUR), 'link stroke:{}'),
+    ('arrows.width', None, or_null(number(1, 10)), 'link stroke-width:{}px'),
+    ('arrows.style', 'solid', ARROWS, None),
+    ('arrows.from_external', 'dotted', ARROWS, None),
+)
+
+
+def settings():
+    """Each OPTIONS row with `*` replaced by every status in turn."""
+    for key, default, allowed, emit in OPTIONS:
+        for status in STATUSES if '*' in key else ('',):
+            value = default[status] if isinstance(default, dict) else default
+            yield key.replace('*', status), value, allowed, emit
+
+
+def lookup(config, key):
+    """The value at a dotted key such as 'styles.done.fill'."""
+    for part in key.split('.'):
+        config = config[part]
+    return config
+
+
+def nest(pairs):
+    """{'a.b': 1} style (key, value) pairs as nested dicts, in order."""
+    out = {}
+    for key, value in pairs:
+        *groups, name = key.split('.')
+        node = out
+        for group in groups:
+            node = node.setdefault(group, {})
+        node[name] = value
+    return out
+
+
+DEFAULTS = nest((key, default) for key, default, _, _ in settings())
 
 ISSUES_QUERY = '''
 query($owner: String!, $name: String!, $label: String!, $after: String) {
@@ -132,21 +217,17 @@ def load_config(path=CONFIG_PATH):
 def validate_config(raw):
     """Merge `raw` over DEFAULTS key by key and reject bad values."""
     config = merge(DEFAULTS, raw, '')
-    for key, allowed in CHOICES.items():
-        if config[key] not in allowed:
-            bad(key, config[key], ', '.join(allowed))
-    title_max = config['title_max']
-    if isinstance(title_max, bool) or not isinstance(title_max, int) or title_max < 1:
-        bad('title_max', title_max, 'an integer of 1 or more')
-    for group in ('labels', 'discussion'):
-        for key, value in config[group].items():
-            if not isinstance(value, str) or not value.strip():
-                bad(f'{group}.{key}', value, 'a non-empty string')
-    for status, parts in config['colors'].items():
-        for key, value in parts.items():
-            if not isinstance(value, str) or not COLOR_RE.fullmatch(value):
-                bad(f'colors.{status}.{key}', value,
-                    'a hex colour such as #1f2937 or a CSS colour name')
+    for key, _, allowed, _ in settings():
+        value = lookup(config, key)
+        if isinstance(allowed, tuple) and callable(allowed[0]):
+            if not allowed[0](value):
+                bad(key, value, allowed[1])
+        elif not any(type(value) is type(choice) and value == choice for choice in allowed):
+            bad(key, value, ', '.join(c if isinstance(c, str) else json.dumps(c) for c in allowed))
+    arrows = config['arrows']
+    if arrows['width'] is not None and 'thick' in (arrows['style'], arrows['from_external']):
+        bad('arrows.width', arrows['width'], 'null while arrows.style or arrows.from_external '
+            'is thick, as a set width makes thick arrows that width too')
     return config
 
 
@@ -286,28 +367,58 @@ def render(issues, config):
     return body
 
 
+def emitted(config, place, status=''):
+    """Mermaid text of each set value whose row emits at `place`: 'front', 'css' or 'link'."""
+    out = []
+    for key, _, allowed, emit in OPTIONS:
+        where, _, template = (emit or '').partition(' ')
+        if where == place:
+            value = lookup(config, key.replace('*', status))
+            value = allowed[value] if isinstance(allowed, dict) else value
+            if value is not None and value != '':
+                out.append(template.format(value))
+    return out
+
+
 def front_matter(config):
-    """The Mermaid front-matter block with theme, look and layout."""
-    return (f'---\nconfig:\n  theme: {config["theme"]}\n  look: {config["look"]}\n'
-            f'  layout: {config["layout"]}\n---\n')
+    """The Mermaid front-matter block: each 'front' setting at its YAML path, then LINK_CSS."""
+    lines, group = ['---', 'config:'], None
+    for text in emitted(config, 'front'):
+        path, _, value = text.partition(': ')
+        *parents, name = path.split('.')
+        if parents and parents[0] != group:
+            lines.append(f'  {parents[0]}:')
+        group = parents[0] if parents else None
+        lines.append('  ' * (len(parents) + 1) + f'{name}: {value}')
+    lines.append(f'  themeCSS: "{LINK_CSS}"')
+    return '\n'.join(lines + ['---', ''])
 
 
 def diagram_text(nodes, edges, repo, tasks, config):
     """Flowchart text after the front matter: nodes, edges, clicks and classes."""
     others = sorted({key[1] for key in nodes if key[0]})
     ids = {key: node_id(key, tasks, others) for key in nodes}
+    styles, arrows = config['styles'], config['arrows']
+    gap = NUMBER_GAP[config['number_on_own_line']]
     lines = [f'flowchart {config["direction"]}']
     for key in sorted(nodes):
-        item = nodes[key][0]
-        title = mermaid_text(item['title'][:config['title_max']])
-        lines.append(f'  {ids[key]}["{prefix(item, repo)} {title}"]')
+        item, status = nodes[key]
+        label = mermaid_text(item['title'][:config['title_max']])
+        if config['show_numbers']:
+            label = prefix(item, repo) + gap + label
+        shape = SHAPES[styles[status]['shape']]
+        half = len(shape) // 2
+        lines.append(f'  {ids[key]}{shape[:half]}"{label}"{shape[half:]}')
     for blocked, blocker in sorted(edges):
-        lines.append(f'  {ids[blocker]} --> {ids[blocked]}')
+        arrow = ARROWS[arrows['from_external' if nodes[blocker][1] == 'external' else 'style']]
+        lines.append(f'  {ids[blocker]} {arrow} {ids[blocked]}')
+    link = emitted(config, 'link')
+    if edges and link:
+        lines.append('  linkStyle default ' + ','.join(link))
     for key in sorted(nodes):
         lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
     for name in STATUSES:
-        c = config['colors'][name]
-        lines.append(f'  classDef {name} fill:{c["fill"]},stroke:{c["stroke"]},color:{c["color"]}')
+        lines.append(f'  classDef {name} ' + ','.join(emitted(config, 'css', name)))
     for name in STATUSES:
         members = [ids[k] for k in sorted(nodes) if nodes[k][1] == name]
         if members:

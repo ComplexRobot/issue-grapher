@@ -5,22 +5,33 @@ Turn your GitHub issues into a colour-coded chart of what is done, what is next 
 See it working in this repo: [the Task graph discussion](../../discussions/1).
 
 ```mermaid
-%%{init: {"theme": "neutral", "look": "classic"}}%%
+---
+config:
+  theme: redux-dark
+  look: neo
+  layout: dagre
+  flowchart:
+    curve: basis
+  themeVariables:
+    fontFamily: "Recursive Variable, Recursive, Arial, Helvetica"
+  themeCSS: "a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important}"
+---
 flowchart LR
-  i2["#2 Write design doc"]
-  i3["#3 Set up CI pipeline"]
-  i4["#4 Build input parser"]
-  i6["#6 Add end-to-end tests"]
-  x9["#9 Reserve package name on PyPI"]
+  i2(["#2 Write design doc"])
+  i3(["#3 Set up CI pipeline"])
+  i4(["#4 Build input parser"])
+  i6(["#6 Add end-to-end tests"])
+  x9(["#9 Reserve package name on PyPI"])
   i2 --> i4
   i3 --> i6
   i4 --> i6
-  x9 --> i6
-  classDef done fill:lightgreen,stroke:green,color:darkgreen
-  classDef in_progress fill:lemonchiffon,stroke:darkgoldenrod,color:saddlebrown
-  classDef ready fill:lightskyblue,stroke:mediumblue,color:navy
-  classDef blocked fill:lightpink,stroke:firebrick,color:darkred
-  classDef external fill:whitesmoke,stroke:gray,color:darkslategray
+  x9 -.-> i6
+  linkStyle default stroke:lightslategray
+  classDef done fill:darkolivegreen,stroke:palegreen,color:honeydew,stroke-width:2px
+  classDef in_progress fill:saddlebrown,stroke:goldenrod,color:cornsilk,stroke-width:2px
+  classDef ready fill:midnightblue,stroke:cornflowerblue,color:aliceblue,stroke-width:2px
+  classDef blocked fill:maroon,stroke:lightcoral,color:mistyrose,stroke-width:2px
+  classDef external fill:dimgray,stroke:gainsboro,color:white,stroke-width:2px,stroke-dasharray:5 5
   class i2 done
   class i3 in_progress
   class i4 ready
@@ -32,34 +43,33 @@ flowchart LR
 
 issue-grapher is a workflow, a small job that GitHub runs for you on its own servers. Whenever an issue changes, it redraws a chart of every issue labelled `task` and posts it in one Discussion, a forum-style page inside your repo.
 
-- Each box is a task, coloured by its status.
-- Each arrow points from an issue to the issue it holds up.
+- Each box is an issue, coloured by its status. Boxes for issues outside the task list have a dashed border.
+- Each arrow points from an issue to the issue it holds up. Arrows from outside issues are dotted.
 - Under the chart, lists show what is ready, in progress and blocked, with a folded list of what is done.
 
-## What the colours mean
+## What the colours and shapes mean
 
-| Colour | Status | When |
+| Default look | Status | When |
 |---|---|---|
-| ![lightgreen](docs/swatches/lightgreen.svg) | Done | The issue is closed |
-| ![lemonchiffon](docs/swatches/lemonchiffon.svg) | In progress | Open and labelled `in-progress` |
-| ![lightskyblue](docs/swatches/lightskyblue.svg) | Ready | Open, not in progress, and nothing it waits on is still open |
-| ![lightpink](docs/swatches/lightpink.svg) | Blocked | Open, not in progress, and waiting on at least one open issue |
-| ![whitesmoke](docs/swatches/whitesmoke.svg) | External | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| ![darkolivegreen](docs/swatches/darkolivegreen.svg) green pill | Done | The issue is closed |
+| ![saddlebrown](docs/swatches/saddlebrown.svg) brown pill | In progress | Open and labelled `in-progress` |
+| ![midnightblue](docs/swatches/midnightblue.svg) dark blue pill | Ready | Open, not in progress, and nothing it waits on is still open |
+| ![maroon](docs/swatches/maroon.svg) dark red pill | Blocked | Open, not in progress, and waiting on at least one open issue |
+| ![dimgray](docs/swatches/dimgray.svg) grey pill with a dashed border | External | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
 
 An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows.
 
 ## Set it up
 
-1. Copy these three files into your repo, at the same paths:
+1. Create a label (a tag you can put on issues) named `task`.
+2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
+3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions.
+
+   A token with an expiry date stops working on that date, so put a new one in the secret before then.
+4. Last, add these three files to `main`, at the same paths. This starts the first run, which creates the `Task graph` discussion.
    - `.github/workflows/task-graph.yml`
    - `.github/task-graph/render.py`
    - `.github/task-graph/config.json`
-2. Create a label (a tag you can put on issues) named `task`.
-3. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
-4. Create a fine-grained personal access token (a key that acts for the account that made it) for your repo with the permission **Discussions: Read and write**, using an account that can post in Announcements and edit other people's discussions, such as the repo owner. Save it as a repository secret (a password the workflow can read) named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions.
-
-   A token with an expiry date stops working on that date, so put a new one in the secret before then.
-5. Push the files to `main`. This starts the first run, which creates the `Task graph` discussion.
 
 ## Day to day
 
@@ -75,32 +85,56 @@ Adding or removing a "blocked by" link does not start a run. The chart catches u
 
 ## Settings
 
-All settings live in `.github/task-graph/config.json`. Leave one out to use its default.
+All settings live in `.github/task-graph/config.json`. Leave one out to use its default, and save a change on `main` to redraw the chart.
 
-An unknown setting or a bad value stops the run with a message that names the setting.
+An unknown setting or a bad value stops the run with a message that names the setting. The styling was checked with Mermaid 12.3.0, but GitHub draws the chart with its own version, so an option may look different there.
 
 | Setting | Allowed values | Default |
 |---|---|---|
-| `theme` | `default`, `base`, `dark`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color` | `neutral` |
-| `look` | `classic`, `handDrawn`, `neo` | `classic` |
-| `layout` | `dagre`, `elk` | `dagre` |
+| `theme` | the colour scheme: `default`, `base`, `dark`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color` | `redux-dark` |
+| `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `LR` |
+| `styles.done` | `fill`, `border` and `text`: the box, border and text colour of done issues | ![darkolivegreen](docs/swatches/darkolivegreen.svg) darkolivegreen, ![palegreen](docs/swatches/palegreen.svg) palegreen, ![honeydew](docs/swatches/honeydew.svg) honeydew |
+| `styles.in_progress` | the same, for issues in progress | ![saddlebrown](docs/swatches/saddlebrown.svg) saddlebrown, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod, ![cornsilk](docs/swatches/cornsilk.svg) cornsilk |
+| `styles.ready` | the same, for ready issues | ![midnightblue](docs/swatches/midnightblue.svg) midnightblue, ![cornflowerblue](docs/swatches/cornflowerblue.svg) cornflowerblue, ![aliceblue](docs/swatches/aliceblue.svg) aliceblue |
+| `styles.blocked` | the same, for blocked issues | ![maroon](docs/swatches/maroon.svg) maroon, ![lightcoral](docs/swatches/lightcoral.svg) lightcoral, ![mistyrose](docs/swatches/mistyrose.svg) mistyrose |
+| `styles.external` | the same, for outside issues | ![dimgray](docs/swatches/dimgray.svg) dimgray, ![gainsboro](docs/swatches/gainsboro.svg) gainsboro, ![white](docs/swatches/white.svg) white |
+
+A colour is a colour name such as `navy`, or a hex code such as `#1f2937`.
+
+<details><summary>More settings</summary>
+
+| Chart | Allowed values | Default |
+|---|---|---|
+| `layout` | how boxes are arranged: `dagre`, `elk` | `dagre` |
+| `curve` | the shape of the arrows' lines: `basis`, `linear`, `step`, `stepAfter`, `monotoneX` | `basis` |
+| `font_family` | font names split by commas, using only letters, digits and spaces, or `null` for the theme's font | `Recursive Variable, Recursive, Arial, Helvetica` |
+| `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
+| `show_numbers` | `true` shows the issue number before its title, `false` the title only | `true` |
+| `number_on_own_line` | `true` puts the title on a line under the number. It does nothing while `show_numbers` is `false` | `false` |
 | `title_max` | a whole number, 1 or more. Longer titles are cut short in the chart | `60` |
 | `labels.task` | the label that marks a task | `task` |
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title, used only when it is first created | `Task graph` |
-| `colors.<status>.fill`, `.stroke`, `.color` | a colour name such as `navy`, or a hex code such as `#1f2937` | see below |
 
-Labels, category and title can be any text that is not empty. The default colours, for box, border and text:
+A viewer sees a font only if their browser or GitHub's renderer has it, and otherwise gets the next one in the list. Labels, category and title can be any text that is not empty.
 
-| Status | `fill` | `stroke` | `color` |
-|---|---|---|---|
-| `done` | ![lightgreen](docs/swatches/lightgreen.svg) lightgreen | ![green](docs/swatches/green.svg) green | ![darkgreen](docs/swatches/darkgreen.svg) darkgreen |
-| `in_progress` | ![lemonchiffon](docs/swatches/lemonchiffon.svg) lemonchiffon | ![darkgoldenrod](docs/swatches/darkgoldenrod.svg) darkgoldenrod | ![saddlebrown](docs/swatches/saddlebrown.svg) saddlebrown |
-| `ready` | ![lightskyblue](docs/swatches/lightskyblue.svg) lightskyblue | ![mediumblue](docs/swatches/mediumblue.svg) mediumblue | ![navy](docs/swatches/navy.svg) navy |
-| `blocked` | ![lightpink](docs/swatches/lightpink.svg) lightpink | ![firebrick](docs/swatches/firebrick.svg) firebrick | ![darkred](docs/swatches/darkred.svg) darkred |
-| `external` | ![whitesmoke](docs/swatches/whitesmoke.svg) whitesmoke | ![gray](docs/swatches/gray.svg) gray | ![darkslategray](docs/swatches/darkslategray.svg) darkslategray |
+| Each `styles.<status>` | Allowed values | Default |
+|---|---|---|
+| `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `pill` |
+| `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `2` |
+| `border_style` | `solid`, `dashed` | `dashed` for `external`, `solid` for the rest |
+| `bold`, `italic` | `true`, `false` | `false` |
+
+| Arrows | Allowed values | Default |
+|---|---|---|
+| `arrows.color` | a colour, or `null` for the theme's | ![lightslategray](docs/swatches/lightslategray.svg) lightslategray |
+| `arrows.width` | thickness in pixels, 1 to 10, or `null` for the theme's. It must be `null` while an arrow style is `thick` | `null` |
+| `arrows.style` | `solid`, `dotted`, `thick` | `solid` |
+| `arrows.from_external` | the same, for arrows from outside issues | `dotted` |
+
+</details>
 
 ## Good to know
 

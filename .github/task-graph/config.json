@@ -1,16 +1,37 @@
 {
-  "theme": "neutral",
-  "look": "classic",
+  "theme": "redux-dark",
+  "look": "neo",
   "layout": "dagre",
   "direction": "LR",
+  "curve": "basis",
+  "font_family": "Recursive Variable, Recursive, Arial, Helvetica",
+  "font_size": null,
+  "show_numbers": true,
+  "number_on_own_line": false,
   "title_max": 60,
   "labels": { "task": "task", "in_progress": "in-progress" },
   "discussion": { "category": "Announcements", "title": "Task graph" },
-  "colors": {
-    "done": { "fill": "lightgreen", "stroke": "green", "color": "darkgreen" },
-    "in_progress": { "fill": "lemonchiffon", "stroke": "darkgoldenrod", "color": "saddlebrown" },
-    "ready": { "fill": "lightskyblue", "stroke": "mediumblue", "color": "navy" },
-    "blocked": { "fill": "lightpink", "stroke": "firebrick", "color": "darkred" },
-    "external": { "fill": "whitesmoke", "stroke": "gray", "color": "darkslategray" }
-  }
+  "styles": {
+    "done": {
+      "fill": "darkolivegreen", "border": "palegreen", "text": "honeydew",
+      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+    },
+    "in_progress": {
+      "fill": "saddlebrown", "border": "goldenrod", "text": "cornsilk",
+      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+    },
+    "ready": {
+      "fill": "midnightblue", "border": "cornflowerblue", "text": "aliceblue",
+      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+    },
+    "blocked": {
+      "fill": "maroon", "border": "lightcoral", "text": "mistyrose",
+      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+    },
+    "external": {
+      "fill": "dimgray", "border": "gainsboro", "text": "white",
+      "shape": "pill", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
+    }
+  },
+  "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" }
 }

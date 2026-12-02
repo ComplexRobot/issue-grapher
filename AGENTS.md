@@ -12,7 +12,7 @@ Only issues labelled `task` are tasks.
 | Ready | Open, not `in-progress`, and every blocker is closed |
 | Blocked | Open, not `in-progress`, and at least one blocker is open |
 | Hidden | Closed as not planned or duplicate. Dropped with its arrows |
-| External | A blocker without the `task` label, or a blocker in another repository. Drawn grey |
+| External | A blocker without the `task` label, or a blocker in another repository. Drawn with a dashed border by default |
 
 ## Output
 The graph is the Task graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it.
@@ -37,9 +37,9 @@ GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 .github/task-graph/render.
 ```
 
 ## Config
-A missing key uses its default. `theme`: `default`, `base`, `dark`, `forest`, `neutral` (default), `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color`. `look`: `classic` (default), `handDrawn`, `neo`. `layout`: `dagre` (default), `elk`. `direction`: `LR` (default), `RL`, `TB`, `BT`. `title_max`: an integer of 1 or more, default `60`. `labels.task`: default `task`. `labels.in_progress`: default `in-progress`. `discussion.category`: default `Announcements`. `discussion.title`: default `Task graph`, used only when the discussion is created. `colors.<status>.fill`, `.stroke` and `.color` for `done`, `in_progress`, `ready`, `blocked` and `external`.
+A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_numbers`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colours, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`) and `arrows`. Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
 
-An unknown key fails the run, and the error names the key and the allowed keys. These values also fail the run, and the error names the key, the value and what is allowed: an unknown `theme`, `look`, `layout` or `direction`, a colour that is neither a hex value nor a word of letters such as a CSS colour name, a `title_max` that is not an integer of 1 or more, and an empty label or discussion string.
+An unknown key fails the run, and the error names the key and the allowed keys. A bad value also fails the run, and the error names the key, the value and what is allowed. `arrows.width` must be null while an arrow style is `thick`.
 
 ## Permissions
 The workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes `github.token` as `GITHUB_TOKEN` for reads. The `TASK_GRAPH_TOKEN` secret, a token with Discussions read and write, creates and edits the discussion.
