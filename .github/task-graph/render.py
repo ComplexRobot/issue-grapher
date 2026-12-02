@@ -370,25 +370,40 @@ class Api:
     def __repr__(self):
         return f'Api({self.owner}/{self.name})'
 
-    def query(self, document, **variables):
-        """Run one GraphQL document; fail on HTTP errors or an `errors` array."""
-        response = transport(self.url, self.token, {'query': document, 'variables': variables})
+    def query(self, op, document, **variables):
+        """Run one GraphQL document; fail, naming `op`, on HTTP errors or an `errors` array."""
+        try:
+            response = transport(self.url, self.token, {'query': document, 'variables': variables})
+        except Fail as error:
+            raise Fail(f'{op}: {error}') from None
         if not isinstance(response, dict):
-            raise Fail('GitHub GraphQL returned a response that is not a JSON object')
+            raise Fail(f'{op}: GitHub GraphQL returned a response that is not a JSON object')
         if response.get('errors'):
-            messages = [str(e.get('message', e)) if isinstance(e, dict) else str(e)
-                        for e in response['errors']]
-            raise Fail('GitHub GraphQL errors: ' + '; '.join(messages))
+            messages = [error_text(e) for e in response['errors']]
+            raise Fail(f'{op}: GitHub GraphQL errors: ' + '; '.join(messages))
         if not isinstance(response.get('data'), dict):
-            raise Fail('GitHub GraphQL returned no data')
+            raise Fail(f'{op}: GitHub GraphQL returned no data')
         return response['data']
 
-    def repository(self, document, **variables):
+    def repository(self, op, document, **variables):
         """Run a query rooted at repository(owner, name) and return that object."""
-        data = self.query(document, owner=self.owner, name=self.name, **variables)
+        data = self.query(op, document, owner=self.owner, name=self.name, **variables)
         if not data.get('repository'):
             raise Fail(f'repository {self.owner}/{self.name} not found')
         return data['repository']
+
+
+def error_text(error):
+    """One GraphQL error as its message, plus its path and type when present."""
+    if not isinstance(error, dict):
+        return str(error)
+    details = []
+    if isinstance(error.get('path'), list) and error['path']:
+        details.append('path: ' + '.'.join(str(part) for part in error['path']))
+    if error.get('type'):
+        details.append(f'type: {error["type"]}')
+    text = str(error.get('message', error))
+    return f'{text} ({", ".join(details)})' if details else text
 
 
 def transport(url, token, payload):
@@ -423,7 +438,7 @@ def fetch_issues(api, label):
     """Every open and closed issue with `label`, with all its blockers."""
     issues, after = [], None
     while True:
-        repository = api.repository(ISSUES_QUERY, label=label, after=after)
+        repository = api.repository('issues query', ISSUES_QUERY, label=label, after=after)
         connection = repository.get('issues')
         for node in nodes_of(connection):
             issues.append(issue_record(api, node, repository['nameWithOwner']))
@@ -437,7 +452,7 @@ def issue_record(api, node, repo):
     connection = node.get('blockedBy')
     blockers = nodes_of(connection)
     while has_next(connection):
-        data = api.query(BLOCKED_BY_QUERY, id=node['id'],
+        data = api.query('blockedBy query', BLOCKED_BY_QUERY, id=node['id'],
                          after=connection['pageInfo']['endCursor'])
         connection = (data.get('node') or {}).get('blockedBy')
         blockers += nodes_of(connection)
@@ -455,7 +470,7 @@ def issue_record(api, node, repo):
 
 def write_discussion(api, settings, body):
     """Create or update the graph discussion; return the one-line result."""
-    repository = api.repository(CATEGORIES_QUERY)
+    repository = api.repository('categories query', CATEGORIES_QUERY)
     category = settings['category']
     if not repository.get('hasDiscussionsEnabled'):
         raise Fail(f'Discussions are disabled in {api.owner}/{api.name}; enable them and '
@@ -466,12 +481,12 @@ def write_discussion(api, settings, body):
         raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
     found = find_discussion(api, ids[0])
     if found is None:
-        data = api.query(CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
+        data = api.query('createDiscussion', CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
                          title=settings['title'], body=body)
         return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
     if same_body(found.get('body') or '', body):
         return f'unchanged discussion #{found["number"]}'
-    data = api.query(UPDATE_MUTATION, discussionId=found['id'], body=body)
+    data = api.query('updateDiscussion', UPDATE_MUTATION, discussionId=found['id'], body=body)
     return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
 
 
@@ -479,7 +494,7 @@ def find_discussion(api, category_id):
     """Lowest-numbered open discussion of the category whose body starts with MARKER."""
     after = None
     while True:
-        repository = api.repository(DISCUSSIONS_QUERY, categoryId=category_id, after=after)
+        repository = api.repository('discussions query', DISCUSSIONS_QUERY, categoryId=category_id, after=after)
         connection = repository.get('discussions')
         matches = [d for d in nodes_of(connection)
                    if not d.get('closed') and (d.get('body') or '').startswith(MARKER)]
