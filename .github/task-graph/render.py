@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the repo's task issues as a Mermaid graph in one generated discussion."""
 import argparse
-import copy
+import html
 import json
 import os
 import re
@@ -17,7 +17,6 @@ MAX_DIAGRAM = 50000
 MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
-STATUSES = ('done', 'in_progress', 'ready', 'blocked', 'external')
 
 # Default box colours per status (fill, border, text): CSS names, muted for a dark page.
 PALETTE = {
@@ -27,14 +26,13 @@ PALETTE = {
     'blocked': ('maroon', 'lightcoral', 'mistyrose'),
     'external': ('dimgray', 'gainsboro', 'white'),
 }
+STATUSES = tuple(PALETTE)
 THEMES = ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
           'redux', 'redux-dark', 'redux-color', 'redux-dark-color')
 # Shape name -> Mermaid brackets; the label goes in the middle.
 SHAPES = {'rectangle': '[]', 'rounded': '()', 'pill': '([])', 'hexagon': '{{}}',
           'slanted': '[//]', 'cylinder': '[()]', 'framed': '[[]]'}
 ARROWS = {'solid': '-->', 'dotted': '-.->', 'thick': '==>'}
-# Between number and title. A real line break: `<br/>` makes Mermaid decode the escapes first.
-NUMBER_GAP = {False: ' ', True: '\n'}
 COLOR_RE = re.compile(r'#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+')
 # Font names of plain words: Mermaid drops a font list with a hyphen or a single quote.
 FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za-z][A-Za-z0-9]*'
@@ -78,7 +76,7 @@ OPTIONS = (
      'front themeVariables.fontFamily: "{}"'),
     ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
     ('show_numbers', True, (False, True), None),
-    ('number_on_own_line', False, NUMBER_GAP, None),
+    ('number_on_own_line', False, (False, True), None),
     ('title_max', 60, number(1), None),
     ('labels.task', 'task', TEXT, None),
     ('labels.in_progress', 'in-progress', TEXT, None),
@@ -239,15 +237,8 @@ def merge(defaults, raw, prefix):
     if unknown:
         raise Fail(f'config.json: unknown key "{prefix}{unknown[0]}"; '
                    f'allowed keys: {", ".join(defaults)}')
-    merged = {}
-    for key, default in defaults.items():
-        if key not in raw:
-            merged[key] = copy.deepcopy(default)
-        elif isinstance(default, dict):
-            merged[key] = merge(default, raw[key], f'{prefix}{key}.')
-        else:
-            merged[key] = raw[key]
-    return merged
+    return {key: merge(default, raw.get(key, {}), f'{prefix}{key}.') if isinstance(default, dict)
+            else raw.get(key, default) for key, default in defaults.items()}
 
 
 def bad(key, value, allowed):
@@ -257,10 +248,14 @@ def bad(key, value, allowed):
 
 # ---------- render ----------
 
+def plain(text):
+    """Control characters as spaces, and a zero-width space after every @ so no one is mentioned."""
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', text).replace('@', '@\u200b')
+
+
 def mermaid_text(text):
     """Escape a title for a quoted Mermaid label; `$` stops KaTeX math."""
-    text = re.sub(r'[\x00-\x1f\x7f]+', ' ', text)
-    text = text.replace('#', '#35;')
+    text = plain(text).replace('#', '#35;')
     text = text.replace('&', '#38;')
     text = text.replace('"', '#quot;')
     text = text.replace('<', '#lt;').replace('>', '#gt;')
@@ -268,21 +263,12 @@ def mermaid_text(text):
     text = text.replace('\\', '#92;')
     text = text.replace('%', '#37;')
     text = text.replace('$', '#36;')
-    text = text.replace(':', '#58;')
-    return break_mentions(text)
+    return text.replace(':', '#58;')
 
 
 def markdown_text(text):
     """Escape a title for Markdown link text so it stays plain text."""
-    text = re.sub(r'[\x00-\x1f\x7f]+', ' ', text)
-    text = re.sub(r'([\\`*_\[\]|~$])', r'\\\1', text)
-    text = text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-    return break_mentions(text)
-
-
-def break_mentions(text):
-    """Put a zero-width space after every @ so no user is mentioned."""
-    return text.replace('@', '@\u200b')
+    return html.escape(re.sub(r'([\\`*_\[\]|~$])', r'\\\1', plain(text)), quote=False)
 
 
 def is_hidden(item):
@@ -307,13 +293,13 @@ def node_key(item, repo):
     return (other, item['repo'].lower() if other else '', item['number'])
 
 
-def node_id(key, tasks, others):
+def node_id(key, status, others):
     """Mermaid id: i<n> for a task, x<n> for an external issue of this repo,
     x<k>_<n> for issue n of the k-th other repo in `others`."""
     other, other_repo, number = key
     if other:
         return f'x{others.index(other_repo) + 1}_{number}'
-    return f'i{number}' if number in tasks else f'x{number}'
+    return f'x{number}' if status == 'external' else f'i{number}'
 
 
 def prefix(item, repo):
@@ -336,7 +322,8 @@ def render(issues, config):
     repo = issues[0]['repo']
     nodes, edges = {}, set()
     for task in tasks.values():
-        nodes[node_key(task, repo)] = (task, status[task['number']])
+        task_key = node_key(task, repo)
+        nodes[task_key] = (task, status[task['number']])
         for blocker in task['blockedBy']:
             key = node_key(blocker, repo)
             internal = not key[0] and blocker['number'] in status
@@ -344,10 +331,10 @@ def render(issues, config):
                 continue
             if not internal:
                 nodes[key] = (blocker, 'external')
-            edges.add((node_key(task, repo), key))
+            edges.add((task_key, key))
     if len(edges) > MAX_EDGES:
         raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}')
-    diagram = diagram_text(nodes, edges, repo, tasks, config)
+    diagram = diagram_text(nodes, edges, repo, config)
     if len(diagram) > MAX_DIAGRAM:
         raise Fail(f'diagram has {len(diagram)} characters, over the limit of {MAX_DIAGRAM}')
     body = '\n'.join([
@@ -382,30 +369,34 @@ def emitted(config, place, status=''):
 
 def front_matter(config):
     """The Mermaid front-matter block: each 'front' setting at its YAML path, then LINK_CSS."""
-    lines, group = ['---', 'config:'], None
-    for text in emitted(config, 'front'):
-        path, _, value = text.partition(': ')
-        *parents, name = path.split('.')
-        if parents and parents[0] != group:
-            lines.append(f'  {parents[0]}:')
-        group = parents[0] if parents else None
-        lines.append('  ' * (len(parents) + 1) + f'{name}: {value}')
-    lines.append(f'  themeCSS: "{LINK_CSS}"')
-    return '\n'.join(lines + ['---', ''])
+    tree = nest(text.split(': ', 1) for text in emitted(config, 'front'))
+    lines = ['---', 'config:', *yaml_lines(tree, '  '), f'  themeCSS: "{LINK_CSS}"', '---', '']
+    return '\n'.join(lines)
 
 
-def diagram_text(nodes, edges, repo, tasks, config):
+def yaml_lines(tree, indent):
+    """Nested dicts of plain values as YAML lines."""
+    for name, value in tree.items():
+        if isinstance(value, dict):
+            yield f'{indent}{name}:'
+            yield from yaml_lines(value, indent + '  ')
+        else:
+            yield f'{indent}{name}: {value}'
+
+
+def diagram_text(nodes, edges, repo, config):
     """Flowchart text after the front matter: nodes, edges, clicks and classes."""
-    others = sorted({key[1] for key in nodes if key[0]})
-    ids = {key: node_id(key, tasks, others) for key in nodes}
+    keys = sorted(nodes)
+    others = sorted({key[1] for key in keys if key[0]})
+    ids = {key: node_id(key, nodes[key][1], others) for key in keys}
     styles, arrows = config['styles'], config['arrows']
-    gap = NUMBER_GAP[config['number_on_own_line']]
     lines = [f'flowchart {config["direction"]}']
-    for key in sorted(nodes):
+    for key in keys:
         item, status = nodes[key]
         label = mermaid_text(item['title'][:config['title_max']])
         if config['show_numbers']:
-            label = prefix(item, repo) + gap + label
+            # A real line break: `<br/>` makes Mermaid decode the escapes first.
+            label = prefix(item, repo) + ('\n' if config['number_on_own_line'] else ' ') + label
         shape = SHAPES[styles[status]['shape']]
         half = len(shape) // 2
         lines.append(f'  {ids[key]}{shape[:half]}"{label}"{shape[half:]}')
@@ -415,12 +406,12 @@ def diagram_text(nodes, edges, repo, tasks, config):
     link = emitted(config, 'link')
     if edges and link:
         lines.append('  linkStyle default ' + ','.join(link))
-    for key in sorted(nodes):
+    for key in keys:
         lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
     for name in STATUSES:
         lines.append(f'  classDef {name} ' + ','.join(emitted(config, 'css', name)))
     for name in STATUSES:
-        members = [ids[k] for k in sorted(nodes) if nodes[k][1] == name]
+        members = [ids[k] for k in keys if nodes[k][1] == name]
         if members:
             lines.append(f'  class {",".join(members)} {name}')
     return '\n'.join(lines) + '\n'
@@ -442,8 +433,8 @@ def lists(tasks, status, repo):
     def group(name):
         return [tasks[n] for n in sorted(tasks) if status[n] == name]
 
-    def section(title, items, waits=False):
-        lines = [f'### {title}', '']
+    def section(heading, items, waits=False):
+        lines = [heading, '']
         for item in items:
             line = f'- {link(item, repo)}'
             if waits:
@@ -454,12 +445,11 @@ def lists(tasks, status, repo):
         return lines + ([] if items else ['None.']) + ['']
 
     done = group('done')
-    out = (section('Ready', group('ready')) + section('In progress', group('in_progress'))
-           + section('Blocked', group('blocked'), waits=True))
-    out += [f'<details><summary>Done ({len(done)})</summary>', '']
-    out += [f'- {link(item, repo)}' for item in done] or ['None.']
-    out += ['', '</details>']
-    return '\n'.join(out)
+    return '\n'.join(section('### Ready', group('ready'))
+                     + section('### In progress', group('in_progress'))
+                     + section('### Blocked', group('blocked'), waits=True)
+                     + section(f'<details><summary>Done ({len(done)})</summary>', done)
+                     + ['</details>'])
 
 
 # ---------- GitHub ----------
@@ -479,13 +469,14 @@ class Api:
         self.url = environ.get('GITHUB_GRAPHQL_URL') or (
             (environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/') + '/graphql')
 
-    def __repr__(self):
-        return f'Api({self.owner}/{self.name})'
-
-    def query(self, op, document, _token=None, **variables):
-        """Run one GraphQL document; fail, naming `op`, on HTTP errors or an `errors` array."""
+    def query(self, op, document, write=False, **variables):
+        """Run one GraphQL document, with TASK_GRAPH_TOKEN when `write`; fail, naming `op`, when
+        that is not set, on HTTP errors or on an `errors` array."""
+        if write and not self.write_token:
+            raise Fail(f'{op}: TASK_GRAPH_TOKEN is not set. The workflow token cannot edit a '
+                       'discussion. Add a TASK_GRAPH_TOKEN repository secret, see the README.')
         try:
-            response = transport(self.url, _token or self.token,
+            response = transport(self.url, self.write_token if write else self.token,
                                  {'query': document, 'variables': variables})
         except Fail as error:
             raise Fail(f'{op}: {error}') from None
@@ -497,13 +488,6 @@ class Api:
         if not isinstance(response.get('data'), dict):
             raise Fail(f'{op}: GitHub GraphQL returned no data')
         return response['data']
-
-    def mutate(self, op, document, **variables):
-        """Run a mutation with TASK_GRAPH_TOKEN; fail, naming `op`, when it is not set."""
-        if not self.write_token:
-            raise Fail(f'{op}: TASK_GRAPH_TOKEN is not set. The workflow token cannot edit a '
-                       'discussion. Add a TASK_GRAPH_TOKEN repository secret, see the README.')
-        return self.query(op, document, _token=self.write_token, **variables)
 
     def repository(self, op, document, **variables):
         """Run a query rooted at repository(owner, name) and return that object."""
@@ -548,10 +532,10 @@ def nodes_of(connection):
     return [node for node in (connection or {}).get('nodes') or [] if node]
 
 
-def has_next(connection):
-    """True when a connection says another page exists."""
+def next_cursor(connection):
+    """The cursor of a connection's next page, or None when there is none."""
     info = (connection or {}).get('pageInfo') or {}
-    return bool(info.get('hasNextPage') and info.get('endCursor'))
+    return (info.get('hasNextPage') and info.get('endCursor')) or None
 
 
 def fetch_issues(api, label):
@@ -562,36 +546,33 @@ def fetch_issues(api, label):
         connection = repository.get('issues')
         for node in nodes_of(connection):
             issues.append(issue_record(api, node, repository['nameWithOwner']))
-        if not has_next(connection):
+        after = next_cursor(connection)
+        if after is None:
             return sorted(issues, key=lambda i: i['number'])
-        after = connection['pageInfo']['endCursor']
 
 
 def issue_record(api, node, repo):
     """Plain dict for one issue, paging its blockedBy list to the end."""
+    def common(item):
+        return {'number': item['number'], 'title': item['title'], 'url': item['url'],
+                'state': item['state'], 'stateReason': item.get('stateReason')}
+
     connection = node.get('blockedBy')
     blockers = nodes_of(connection)
-    while has_next(connection):
-        data = api.query('blockedBy query', BLOCKED_BY_QUERY, id=node['id'],
-                         after=connection['pageInfo']['endCursor'])
+    while (after := next_cursor(connection)) is not None:
+        data = api.query('blockedBy query', BLOCKED_BY_QUERY, id=node['id'], after=after)
         connection = (data.get('node') or {}).get('blockedBy')
         blockers += nodes_of(connection)
-    return {
-        'number': node['number'], 'title': node['title'], 'url': node['url'],
-        'state': node['state'], 'stateReason': node.get('stateReason'), 'repo': repo,
-        'labels': [label['name'] for label in nodes_of(node.get('labels'))],
-        'blockedBy': [{
-            'number': b['number'], 'title': b['title'], 'url': b['url'], 'state': b['state'],
-            'stateReason': b.get('stateReason'),
-            'repo': (b.get('repository') or {}).get('nameWithOwner') or repo,
-        } for b in blockers],
-    }
+    return {**common(node), 'repo': repo,
+            'labels': [label['name'] for label in nodes_of(node.get('labels'))],
+            'blockedBy': [{**common(b), 'repo': (b.get('repository') or {}).get('nameWithOwner')
+                           or repo} for b in blockers]}
 
 
-def write_discussion(api, settings, body):
+def write_discussion(api, discussion, body):
     """Create or update the graph discussion; return the one-line result."""
     repository = api.repository('categories query', CATEGORIES_QUERY)
-    category = settings['category']
+    category = discussion['category']
     if not repository.get('hasDiscussionsEnabled'):
         raise Fail(f'Discussions are disabled in {api.owner}/{api.name}; enable them and '
                    f'keep a "{category}" category')
@@ -601,12 +582,14 @@ def write_discussion(api, settings, body):
         raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
     found = find_discussion(api, ids[0])
     if found is None:
-        data = api.mutate('createDiscussion', CREATE_MUTATION, repositoryId=repository['id'], categoryId=ids[0],
-                          title=settings['title'], body=body)
+        data = api.query('createDiscussion', CREATE_MUTATION, write=True,
+                         repositoryId=repository['id'], categoryId=ids[0],
+                         title=discussion['title'], body=body)
         return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
     if same_body(found.get('body') or '', body):
         return f'unchanged discussion #{found["number"]}'
-    data = api.mutate('updateDiscussion', UPDATE_MUTATION, discussionId=found['id'], body=body)
+    data = api.query('updateDiscussion', UPDATE_MUTATION, write=True, discussionId=found['id'],
+                     body=body)
     return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
 
 
@@ -620,9 +603,9 @@ def find_discussion(api, category_id):
                    if not d.get('closed') and (d.get('body') or '').startswith(MARKER)]
         if matches:
             return min(matches, key=lambda d: d['number'])
-        if not has_next(connection):
+        after = next_cursor(connection)
+        if after is None:
             return None
-        after = connection['pageInfo']['endCursor']
 
 
 def same_body(current, new):
