@@ -30,7 +30,7 @@
     },
     "external": {
       "fill": "dimgray", "border": "gainsboro", "text": "white",
-      "shape": "pill", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
+      "shape": "rounded", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
     }
   },
   "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" }

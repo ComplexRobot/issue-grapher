@@ -89,7 +89,7 @@ OPTIONS = (
     ('styles.*.fill', {s: c[0] for s, c in PALETTE.items()}, COLOUR, 'css fill:{}'),
     ('styles.*.border', {s: c[1] for s, c in PALETTE.items()}, COLOUR, 'css stroke:{}'),
     ('styles.*.text', {s: c[2] for s, c in PALETTE.items()}, COLOUR, 'css color:{}'),
-    ('styles.*.shape', 'pill', SHAPES, None),
+    ('styles.*.shape', dict.fromkeys(STATUSES, 'pill') | {'external': 'rounded'}, SHAPES, None),
     ('styles.*.border_width', 2, or_null(number(1, 10)), 'css stroke-width:{}px'),
     ('styles.*.border_style', dict.fromkeys(STATUSES, 'solid') | {'external': 'dashed'},
      {'solid': '', 'dashed': 'stroke-dasharray:5 5'}, 'css {}'),
@@ -278,8 +278,11 @@ def mermaid_text(text):
 
 
 def markdown_text(text):
-    """Escape a title for Markdown link text so it stays plain text."""
-    return html.escape(re.sub(r'([\\`*_\[\]|~$])', r'\\\1', plain(text)), quote=False)
+    """Escape a title as plain Markdown text, also inside a table cell. A zero-width space
+    after `#`, `:` and `www` stops issue references, links and emoji codes."""
+    text = re.sub(r'([\\`*_\[\]|~$])', r'\\\1', plain(text)).replace('#', '#\u200b')
+    text = re.sub(r'(?i)(www)(?=\.)', '\\1\u200b', text.replace(':', ':\u200b'))
+    return html.escape(text, quote=False)
 
 
 def is_hidden(item):
@@ -319,11 +322,6 @@ def prefix(item, repo):
     return f'{item["repo"]}#{item["number"]}' if other else f'#{item["number"]}'
 
 
-def link(item, repo):
-    """Markdown link to an issue, with an escaped title."""
-    return f'[{prefix(item, repo)} {markdown_text(item["title"])}]({item["url"]})'
-
-
 def render(issues, config):
     """Return the discussion body for the task issues in `issues`."""
     status = {i['number']: status_of(i, config['labels']['in_progress']) for i in issues}
@@ -356,9 +354,7 @@ def render(issues, config):
         '```mermaid',
         front_matter(config) + diagram + '```',
         '',
-        legend(config),
-        '',
-        lists(tasks, status, repo),
+        tables(tasks, status, repo),
     ])
     if len(body) > MAX_BODY:
         raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}')
@@ -429,39 +425,28 @@ def diagram_text(nodes, edges, repo, config):
     return '\n'.join(lines) + '\n'
 
 
-def legend(config):
-    """One paragraph explaining colours and arrows."""
-    task = markdown_text(config['labels']['task'])
-    in_progress = markdown_text(config['labels']['in_progress'])
-    return ('**Legend:** **done** closed as completed · **in progress** open and labelled '
-            f'"{in_progress}" · **ready** open with every blocker closed · **blocked** waiting '
-            f'on an open blocker · **external** a blocker without the "{task}" label or in '
-            'another repo. Arrows point from the blocker to the issue it blocks. Issues closed '
-            'as not planned or duplicate are hidden.')
-
-
-def lists(tasks, status, repo):
-    """Ready, In progress and Blocked lists, then a collapsed Done list."""
-    def group(name):
-        return [tasks[n] for n in sorted(tasks) if status[n] == name]
-
-    def section(heading, items, waits=False):
-        lines = [heading, '']
+def tables(tasks, status, repo):
+    """A table per status: issue, plain title and, for Blocked, the open blockers.
+    Done is folded; a status without issues is left out."""
+    out = []
+    for name, heading in (('in_progress', 'In progress'), ('ready', 'Ready'),
+                          ('blocked', 'Blocked'), ('done', 'Done')):
+        items = [tasks[n] for n in sorted(tasks) if status[n] == name]
+        if not items:
+            continue
+        columns = ['Issue', 'Task'] + (['Waiting on'] if name == 'blocked' else [])
+        rows = [columns, ['---'] * len(columns)]
         for item in items:
-            line = f'- {link(item, repo)}'
-            if waits:
-                open_blockers = sorted((b for b in item['blockedBy'] if b['state'] == 'OPEN'),
-                                       key=lambda b: node_key(b, repo))
-                line += ' waits on ' + ', '.join(link(b, repo) for b in open_blockers)
-            lines.append(line)
-        return lines + ([] if items else ['None.']) + ['']
-
-    done = group('done')
-    return '\n'.join(section('### Ready', group('ready'))
-                     + section('### In progress', group('in_progress'))
-                     + section('### Blocked', group('blocked'), waits=True)
-                     + section(f'<details><summary>Done ({len(done)})</summary>', done)
-                     + ['</details>'])
+            rows.append([prefix(item, repo), markdown_text(item['title'])])
+            if name == 'blocked':
+                waits = sorted((b for b in item['blockedBy'] if b['state'] == 'OPEN'),
+                               key=lambda b: node_key(b, repo))
+                rows[-1].append(', '.join(prefix(b, repo) for b in waits))
+        table = '\n'.join('| ' + ' | '.join(row) + ' |' for row in rows)
+        heading = f'{heading} ({len(items)})'
+        out.append(f'<details><summary>{heading}</summary>\n\n{table}\n\n</details>'
+                   if name == 'done' else f'### {heading}\n\n{table}')
+    return '\n\n'.join(out)
 
 
 # ---------- GitHub ----------

@@ -21,7 +21,7 @@ flowchart LR
   i3(["Set up CI pipeline"])
   i4(["Build input parser"])
   i6(["Add end-to-end tests"])
-  x9(["Reserve package name on…"])
+  x9("Reserve package name on…")
   i2 --> i4
   i3 --> i6
   i4 --> i6
@@ -45,7 +45,7 @@ issue-grapher is a workflow, a small job that GitHub runs for you on its own ser
 
 - Each box is an issue, coloured by its status. Boxes for issues outside the task list have a dashed border.
 - Each arrow points from an issue to the issue it holds up. Arrows from outside issues are dotted.
-- Under the chart, lists show what is ready, in progress and blocked, with a folded list of what is done.
+- Under the chart, tables show what is in progress, ready and blocked, with what is done folded away. Each row starts with the issue number, which GitHub turns into a link.
 
 ## What the colours and shapes mean
 
@@ -55,7 +55,7 @@ issue-grapher is a workflow, a small job that GitHub runs for you on its own ser
 | ![saddlebrown](docs/swatches/saddlebrown.svg) brown pill | In progress | Open and labelled `in-progress` |
 | ![midnightblue](docs/swatches/midnightblue.svg) dark blue pill | Ready | Open, not in progress, and nothing it waits on is still open |
 | ![maroon](docs/swatches/maroon.svg) dark red pill | Blocked | Open, not in progress, and waiting on at least one open issue |
-| ![dimgray](docs/swatches/dimgray.svg) grey pill with a dashed border | External | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| ![dimgray](docs/swatches/dimgray.svg) grey rounded box with a dashed border | External | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
 
 An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows.
 
@@ -122,7 +122,7 @@ A viewer sees a font only if their browser or GitHub's renderer has it, and othe
 
 | Each `styles.<status>` | Allowed values | Default |
 |---|---|---|
-| `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `pill` |
+| `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `rounded` for `external`, `pill` for the rest |
 | `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `2` |
 | `border_style` | `solid`, `dashed` | `dashed` for `external`, `solid` for the rest |
 | `bold`, `italic` | `true`, `false` | `false` |
