@@ -65,9 +65,10 @@ FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
 # Every setting, in config.json order: (key, default, allowed, emit).
 # `*` is each status; its default is one value for all or a {status: value} dict.
 # `allowed` is a tuple of choices, a {choice: Mermaid text} dict, or a (check, description) pair.
-# `emit` is 'front <yaml path>: <text>' (front matter), 'css <text>' (the status's classDef) or
-# 'link <text>' (the arrows' linkStyle); `{}` takes the value or its Mermaid text, and null or
-# empty text adds nothing. Rows without `emit` are read where they are used.
+# `emit` is 'front <yaml path>: <text>' (front matter), 'css <text>' (the status's classDef),
+# 'link <text>' (the arrows' linkStyle) or 'theme <rule>' (themeCSS, with show_status only);
+# `{}` takes the value or its Mermaid text, `*` the status, and null or empty text adds nothing.
+# Rows without `emit` are read where they are used.
 OPTIONS = (
     ('theme', 'redux-dark', THEMES, 'front theme: {}'),
     ('look', 'neo', ('classic', 'handDrawn', 'neo'), 'front look: {}'),
@@ -75,10 +76,9 @@ OPTIONS = (
     ('direction', 'LR', ('LR', 'RL', 'TB', 'BT'), None),
     ('curve', 'basis', ('basis', 'linear', 'step', 'stepAfter', 'monotoneX'),
      'front flowchart.curve: {}'),
-    # The redux themes' own font first, then fallbacks.
-    ('font_family', 'Recursive Variable, Recursive, Arial, Helvetica', or_null(FONT),
-     'front themeVariables.fontFamily: "{}"'),
+    ('font_family', None, or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
     ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
+    ('show_status', True, (False, True), None),
     ('show_numbers', False, (False, True), None),
     ('number_on_own_line', False, (False, True), None),
     ('title_max', 25, number(1), None),
@@ -89,6 +89,9 @@ OPTIONS = (
     ('styles.*.fill', {s: c[0] for s, c in PALETTE.items()}, COLOUR, 'css fill:{}'),
     ('styles.*.border', {s: c[1] for s, c in PALETTE.items()}, COLOUR, 'css stroke:{}'),
     ('styles.*.text', {s: c[2] for s, c in PALETTE.items()}, COLOUR, 'css color:{}'),
+    # `.node.<status>` would miss the handDrawn look, whose boxes have class rough-node.
+    ('styles.*.status_color', {s: c[1] for s, c in PALETTE.items()}, or_null(COLOUR),
+     'theme .* .nodeLabel strong {{color: {} !important}}'),
     ('styles.*.shape', dict.fromkeys(STATUSES, 'pill') | {'external': 'rounded'}, SHAPES, None),
     ('styles.*.border_width', 2, or_null(number(1, 10)), 'css stroke-width:{}px'),
     ('styles.*.border_style', dict.fromkeys(STATUSES, 'solid') | {'external': 'dashed'},
@@ -277,6 +280,14 @@ def mermaid_text(text):
     return text.replace(':', '#58;')
 
 
+def markdown_label_text(text):
+    """Escape text for a Markdown-string label: every ASCII punctuation character as `#code;`,
+    which Mermaid decodes after the Markdown, so nothing starts a list, bold, icon or math.
+    Edge spaces become `#32;`, as the Markdown would drop them."""
+    text = re.sub(r'[!-/:-@\[-`{-~]', lambda m: f'#{ord(m[0])};', plain(text))
+    return re.sub(r'^ +| +$', lambda m: '#32;' * len(m[0]), text)
+
+
 def markdown_text(text):
     """Escape a title as plain Markdown text, also inside a table cell. A zero-width space
     after `#`, `:` and `www` stops issue references, links and emoji codes."""
@@ -362,7 +373,8 @@ def render(issues, config):
 
 
 def emitted(config, place, status=''):
-    """Mermaid text of each set value whose row emits at `place`: 'front', 'css' or 'link'."""
+    """Mermaid text of each set value whose row emits at `place`: 'front', 'css', 'link' or
+    'theme'."""
     out = []
     for key, _, allowed, emit in OPTIONS:
         where, _, template = (emit or '').partition(' ')
@@ -370,14 +382,17 @@ def emitted(config, place, status=''):
             value = lookup(config, key.replace('*', status))
             value = allowed[value] if isinstance(allowed, dict) else value
             if value is not None and value != '':
-                out.append(template.format(value))
+                out.append(template.replace('*', status).format(value))
     return out
 
 
 def front_matter(config):
-    """The Mermaid front-matter block: each 'front' setting at its YAML path, then LINK_CSS."""
+    """The Mermaid front-matter block: each 'front' setting at its YAML path, then themeCSS:
+    LINK_CSS and, with show_status, each status's 'theme' rules."""
     tree = nest(text.split(': ', 1) for text in emitted(config, 'front'))
-    lines = ['---', 'config:', *yaml_lines(tree, '  '), f'  themeCSS: "{LINK_CSS}"', '---', '']
+    rules = [rule for status in STATUSES for rule in emitted(config, 'theme', status)]
+    css = ' '.join([LINK_CSS] + (rules if config['show_status'] else []))
+    lines = ['---', 'config:', *yaml_lines(tree, '  '), f'  themeCSS: "{css}"', '---', '']
     return '\n'.join(lines)
 
 
@@ -397,13 +412,19 @@ def diagram_text(nodes, edges, repo, config):
     others = sorted({key[1] for key in keys if key[0]})
     ids = {key: node_id(key, nodes[key][1], others) for key in keys}
     styles, arrows = config['styles'], config['arrows']
+    markdown = config['show_status']
+    escape = markdown_label_text if markdown else mermaid_text
     lines = [f'flowchart {config["direction"]}']
     for key in keys:
         item, status = nodes[key]
-        label = mermaid_text(shorten(item['title'], config['title_max']))
+        label = escape(shorten(item['title'], config['title_max']))
         if config['show_numbers']:
             # A real line break: `<br/>` makes Mermaid decode the escapes first.
-            label = prefix(item, repo) + ('\n' if config['number_on_own_line'] else ' ') + label
+            number = escape(prefix(item, repo)) if markdown else prefix(item, repo)
+            label = number + ('\n' if config['number_on_own_line'] else ' ') + label
+        if markdown:
+            # A Markdown string (in backticks) with the status word in bold on the last line.
+            label = f'`{label or "#32;"}\n**{status.replace("_", "-")}**`'
         label = label or ' '  # an empty label is a Mermaid syntax error
         shape = SHAPES[styles[status]['shape']]
         half = len(shape) // 2

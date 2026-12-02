@@ -12,16 +12,19 @@ config:
   layout: dagre
   flowchart:
     curve: basis
-  themeVariables:
-    fontFamily: "Recursive Variable, Recursive, Arial, Helvetica"
-  themeCSS: "a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important}"
+  themeCSS: "a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important} .done .nodeLabel strong {color: palegreen !important} .in_progress .nodeLabel strong {color: goldenrod !important} .ready .nodeLabel strong {color: cornflowerblue !important} .blocked .nodeLabel strong {color: lightcoral !important} .external .nodeLabel strong {color: gainsboro !important}"
 ---
 flowchart LR
-  i2(["Write design doc"])
-  i3(["Set up CI pipeline"])
-  i4(["Build input parser"])
-  i6(["Add end-to-end tests"])
-  x9("Reserve package name on…")
+  i2(["`Write design doc
+**done**`"])
+  i3(["`Set up CI pipeline
+**in-progress**`"])
+  i4(["`Build input parser
+**ready**`"])
+  i6(["`Add end#45;to#45;end tests
+**blocked**`"])
+  x9("`Reserve package name on…
+**external**`")
   i2 --> i4
   i3 --> i6
   i4 --> i6
@@ -48,6 +51,8 @@ issue-grapher is a workflow, a small job that GitHub runs for you on its own ser
 - Under the chart, tables show what is in progress, ready and blocked, with what is done folded away. Each row starts with the issue number, which GitHub turns into a link.
 
 ## What the colours and shapes mean
+
+Each box shows the issue's title, with its status written in bold on the line below.
 
 | Default look | Status | When |
 |---|---|---|
@@ -94,6 +99,7 @@ An unknown setting or a bad value stops the run with a message that names the se
 | `theme` | the colour scheme: `default`, `base`, `dark`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color` | `redux-dark` |
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `LR` |
+| `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
 | `styles.done` | `fill`, `border` and `text`: the box, border and text colour of done issues | ![darkolivegreen](docs/swatches/darkolivegreen.svg) darkolivegreen, ![palegreen](docs/swatches/palegreen.svg) palegreen, ![honeydew](docs/swatches/honeydew.svg) honeydew |
 | `styles.in_progress` | the same, for issues in progress | ![saddlebrown](docs/swatches/saddlebrown.svg) saddlebrown, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod, ![cornsilk](docs/swatches/cornsilk.svg) cornsilk |
 | `styles.ready` | the same, for ready issues | ![midnightblue](docs/swatches/midnightblue.svg) midnightblue, ![cornflowerblue](docs/swatches/cornflowerblue.svg) cornflowerblue, ![aliceblue](docs/swatches/aliceblue.svg) aliceblue |
@@ -108,7 +114,7 @@ A colour is a colour name such as `navy`, or a hex code such as `#1f2937`.
 |---|---|---|
 | `layout` | how boxes are arranged: `dagre`, `elk` | `dagre` |
 | `curve` | the shape of the arrows' lines: `basis`, `linear`, `step`, `stepAfter`, `monotoneX` | `basis` |
-| `font_family` | font names split by commas, each word starting with a letter and using only letters and digits, or `null` for the theme's font | `Recursive Variable, Recursive, Arial, Helvetica` |
+| `font_family` | font names split by commas, each word starting with a letter and using only letters and digits, or `null` for the theme's font | `null` |
 | `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
 | `show_numbers` | `true` shows the issue number before its title, `false` the title only | `false` |
 | `number_on_own_line` | `true` puts the title on a line under the number. It does nothing while `show_numbers` is `false` | `false` |
@@ -122,6 +128,7 @@ A viewer sees a font only if their browser or GitHub's renderer has it, and othe
 
 | Each `styles.<status>` | Allowed values | Default |
 |---|---|---|
+| `status_color` | the colour of the status word, or `null` for the colour of the title. It does nothing while `show_status` is `false` | its border colour: ![palegreen](docs/swatches/palegreen.svg) palegreen for `done`, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod for `in_progress`, ![cornflowerblue](docs/swatches/cornflowerblue.svg) cornflowerblue for `ready`, ![lightcoral](docs/swatches/lightcoral.svg) lightcoral for `blocked`, ![gainsboro](docs/swatches/gainsboro.svg) gainsboro for `external` |
 | `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `rounded` for `external`, `pill` for the rest |
 | `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `2` |
 | `border_style` | `solid`, `dashed` | `dashed` for `external`, `solid` for the rest |
