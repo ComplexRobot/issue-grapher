@@ -743,11 +743,31 @@ def transport(url, token, payload):
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.loads(response.read().decode('utf-8'))
     except urllib.error.HTTPError as error:
-        raise Fail(f'GitHub GraphQL returned HTTP {error.code}') from None
+        raise Fail(f'GitHub GraphQL returned HTTP {error.code}' + rate_limit(error)) from None
     except OSError as error:
         raise Fail(f'GitHub GraphQL request failed: {getattr(error, "reason", error)}') from None
     except ValueError:
         raise Fail('GitHub GraphQL returned a response that is not JSON') from None
+
+
+def rate_limit(error):
+    """The sentence for an HTTP 429, or a 403 that GitHub marks as a rate limit (no requests
+    left, a retry-after header or a rate limit message), else ''. A 403 without those marks
+    keeps the refused-token sentence. No header value or body text is printed except a whole
+    number of seconds to wait."""
+    if error.code not in (403, 429):
+        return ''
+    headers = error.headers or {}
+    wait = (headers.get('retry-after') or '').strip()
+    try:
+        body = error.read(65536).decode('utf-8', 'replace').lower()
+    except (OSError, ValueError):
+        body = ''
+    spent = (headers.get('x-ratelimit-remaining') or '').strip() == '0'
+    if error.code == 403 and not (wait or spent or 'rate limit' in body or 'abuse' in body):
+        return ''
+    wait = f'in {int(wait)} seconds' if re.fullmatch('[0-9]{1,6}', wait) else 'later'
+    return f". GitHub's rate limit was hit: run again {wait}"
 
 
 def nodes_of(connection):
