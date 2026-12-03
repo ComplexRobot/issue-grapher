@@ -46,15 +46,15 @@ flowchart TB
 
 ## What it does
 
-issue-grapher is a GitHub Action, a ready-made step for a workflow. A workflow is a small job that GitHub runs for you on its own servers. When an issue is opened, edited, closed, reopened, deleted, moved or relabeled, it redraws a chart of every issue labeled `task` and posts it in one Discussion, a forum-style page inside your repo.
+issue-grapher is a GitHub Action, a ready-made step for a workflow that GitHub runs for you.
 
-- Each box is an issue, with its status written in color under the title. Boxes for issues outside the task list have a dashed border.
-- Each arrow points from an issue to the issue it holds up. Arrows from outside issues are dotted.
-- Under the chart, tables show what is in progress, ready and blocked, with what is done folded away. Each row starts with the issue number, which GitHub turns into a link.
+It draws your repo's issues labeled `task` as a chart in one Discussion, a forum-style page in your repo. It redraws when an issue is opened, edited, closed, reopened, deleted, moved or relabeled.
 
-## What the colors and statuses mean
+- Each box is an issue. Each arrow points to the issue it holds up.
+- Issues outside the task list have dashed boxes and dotted arrows.
+- Tables under the chart list what is in progress, ready and blocked. The Done table is folded away.
 
-Each box shows the issue's title, with its status written in bold and in color on the line below.
+## Colors and statuses
 
 | Status&nbsp;word | Color&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | When |
 |---|---|---|
@@ -64,16 +64,18 @@ Each box shows the issue's title, with its status written in bold and in color o
 | **blocked** | <img src="docs/swatches/firebrick.svg" alt="red" width="16" height="16">&nbsp;red | Open, not in progress, and waiting on at least one open issue |
 | **external** | <img src="docs/swatches/darkgray.svg" alt="gray" width="16" height="16">&nbsp;gray | An open issue that holds up a task but has no `task` label, or lives in another repo, and counts when deciding whether a task is blocked. Once closed, it keeps its dashed border and shows **done** |
 
-An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows. To leave done issues off too, set `show_done` to `false`.
+Issues closed as "not planned" or as a duplicate are left off, with their arrows. To leave done issues off too, set `show_done` to `false`.
 
 ## Set it up
 
-1. Create a label (a tag you can put on issues) named `task`.
+1. Create a label named `task`. Labels are the tags you can put on issues.
 2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
-3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) under Settings, Secrets and variables, Actions. This guide names it `TASK_GRAPH_TOKEN`. Any name works if the workflow uses the same one.
-
-   A token with an expiry date stops working on that date, so put a new one in the secret before then.
-4. Add this one file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
+3. Make a token that lets the workflow write the discussion. The workflow's own token cannot.
+   - From the repo owner's account, create a fine-grained personal access token for your repo. A token is a key that acts as your account.
+   - Give it the permission **Discussions: Read and write**.
+   - Save it as a repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. A secret is a password the workflow can read.
+   - If the token has an expiry date, put a new one in the secret before then.
+4. Add this file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
 
    ```yaml
    name: Task graph
@@ -92,21 +94,28 @@ An issue closed as "not planned" or as a duplicate is left off the chart, with i
        runs-on: ubuntu-latest
        timeout-minutes: 5
        steps:
-         - uses: ComplexRobot/issue-grapher@main
+         - uses: ComplexRobot/issue-grapher@v1
            with:
              token: ${{ secrets.TASK_GRAPH_TOKEN }}
              config: |
                { "direction": "LR", "show_numbers": true }
    ```
 
-   The `config` lines are optional. They change two settings, and [Settings](#settings) lists the rest.
-5. Last, start the first run: on the Actions tab, under Task graph, press **Run workflow**. It creates the `Live dependency graph` discussion. After that, every issue change redraws it.
+   The `config` lines are optional. They change two [settings](#settings).
+5. On the Actions tab, under Task graph, press **Run workflow**. This first workflow run creates the `Live dependency graph` discussion.
 
-To check your settings before anything is written, add `dry-run: true` under `with`. The run then draws the chart on its summary page and writes nothing.
+To try your settings without writing anything, add `dry-run: true` under `with`.
 
 ### Keep settings in a file
 
-This is optional. To keep settings in a JSON file in your repo, use this whole file as `.github/workflows/task-graph.yml`, in place of the one from step 4:
+To keep settings in a JSON file in your repo, name it in the `config-file` input. The action gets the file in one of two ways, and either works:
+
+- Through the GitHub API, with no checkout step. The action fetches the file at the commit that started the workflow run.
+- From a checkout. If an `actions/checkout` step comes before the action, the action reads the file from disk. If an earlier step in the job wrote or changed the file, the action uses that version.
+
+The action looks on disk first. It fetches the file only when there is no copy on disk.
+
+For the API way, use this whole file in place of the one from step 4:
 
 ```yaml
 name: Task graph
@@ -129,17 +138,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: ComplexRobot/issue-grapher@main
+      - uses: ComplexRobot/issue-grapher@v1
         with:
           token: ${{ secrets.TASK_GRAPH_TOKEN }}
           config-file: path/to/file.json
 ```
 
-It differs from the first file in three places:
-
-- `config-file: path/to/file.json` names your settings file. Put your file's path in place of `path/to/file.json`, in both places.
-- `contents: read` lets the action fetch the file. No checkout step is needed. The action reads the file from GitHub at the commit that started the run.
-- The `push` trigger redraws the chart when you save a change to the file on `main`. If your default branch has another name, write that name in place of `main`. A push to any other branch, or of a tag, starts no run.
+- Put your file's path in `config-file: path/to/file.json` and in the `push` trigger. That trigger redraws the chart when the file changes.
+- If your default branch is not `main`, write its name in place of `main`.
+- `contents: read` lets the action fetch the file. No checkout step is needed.
 
 ### Inputs
 
@@ -147,20 +154,20 @@ All inputs are optional.
 
 | Input | What it does | Default |
 |---|---|---|
-| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a run whose chart has not changed, does not need it | empty |
+| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a workflow run whose chart has not changed, does not need it | empty |
 | `read-token` | The token that reads issues and the settings file. See below for blockers in other repos | the workflow's own token |
 | `config` | Settings as JSON, written in the workflow. Give only the settings you change | empty |
 | `config-file` | The path of a JSON settings file in your repo. No file is read unless you name one | empty |
-| `dry-run` | `true` draws the chart on the run's summary page and writes nothing | `false` |
-| `summary` | `true` puts the link and the chart on the run's summary page, `false` leaves them off | `true` |
+| `dry-run` | `true` draws the chart on the summary page and writes nothing. With `summary` set to `false`, the chart is only in the log | `false` |
+| `summary` | `true` puts the link and the chart on the summary page of the workflow run. That is the page that opens when you click a workflow run on the Actions tab. `false` leaves them off | `true` |
 
-A blocker in another repo shows on the chart only if `read-token` can see that repo. The workflow's own token sees your repo and public repos, so a blocker in another private repo needs a personal access token that can read issues there, passed as `read-token`. The `permissions` in the workflow then no longer limit what the run can read, as they apply only to the workflow's own token.
+A blocker in another repo shows on the chart only if `read-token` can see that repo. For a blocker in another private repo, pass a personal access token that can read issues there as `read-token`. The workflow's `permissions` then no longer limit what the run can read.
 
 ### Outputs
 
-A later step in the same job can read these. Give the action's step an `id`, such as `id: graph`, and read `${{ steps.graph.outputs.result }}`.
+Give the action's step an `id`, such as `graph`. A later step can then read `${{ steps.graph.outputs.result }}`.
 
-| Output | After a normal run | After a dry run |
+| Output | After a normal workflow run | After a dry run |
 |---|---|---|
 | `result` | `created`, `updated` or `unchanged` | `dry-run` |
 | `changed` | `true` if the discussion was created or updated, `false` if it was unchanged | `false` |
@@ -169,7 +176,7 @@ A later step in the same job can read these. Give the action's step an `id`, suc
 
 ### What a run prints
 
-Each run prints one short line per stage, then a closing line with the link. For example:
+A run's log ends like this:
 
 ```text
 config: defaults, .github/graph.json (3 settings), config input (2 settings)
@@ -179,19 +186,21 @@ discussion: updated #1
 Done. Task graph: https://github.com/owner/repo/discussions/1
 ```
 
-The first line says where the settings came from. A dry run prints the text it would have written and ends with `Done. Dry run, nothing written.`
+A dry run prints the text it would write and ends with `Done. Dry run, nothing written.` If a run fails, its summary page shows the error.
 
-Above these lines the log shows the action's own script, which contains the words `No Python found`. That text is part of the script, not an error. It becomes an error only on a runner with no Python.
-
-The run's summary page, which opens when you click the run on the Actions tab, starts with the same closing line, with the link, and then shows the chart. If the run fails, the summary shows the error instead.
+`No Python found` higher in the log is not an error unless the runner has no Python.
 
 ### Where it runs
 
-It runs on GitHub's own Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`, with the Python that is already on them. It installs nothing. Tested on Python 3.9 to 3.15.
+It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. Tested on Python 3.9 to 3.15.
 
-Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the run cannot write.
+Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the action cannot write.
 
-`@main` always runs the newest code. To stay on one version, put a full commit SHA from [the commit list](../../commits/main) in place of `main`, such as `ComplexRobot/issue-grapher@` followed by the 40 characters of the SHA, and change it when you want an update.
+<details><summary>Stay on one exact version</summary>
+
+Replace `v1` with a full commit SHA from [the commit list](../../commits/main).
+
+</details>
 
 ## Day to day
 
@@ -203,23 +212,22 @@ Do not start it from `pull_request` events or from forks. GitHub passes secrets 
 | Done | Close the issue |
 | Gone from the chart | Close it as not planned or as a duplicate |
 
-Adding or removing a "blocked by" link does not start a run, and neither does assigning an issue or setting its milestone. The chart catches up at the next issue change that does, or straight away when you press **Run workflow** on the Actions tab, under Task graph.
+Adding or removing a "blocked by" link, assigning an issue or setting its milestone starts no workflow run. To redraw at once, press **Run workflow** as in [step 5](#set-it-up).
 
 ## Settings
 
-Every setting has a built-in default, listed below. Two inputs change them, and both are optional:
+Every setting below has a default. Change them with the `config` input or a [settings file](#keep-settings-in-a-file). Both take JSON:
 
-- `config-file` names a JSON file in your repo.
-- `config` holds JSON written in the workflow itself.
+- Each changes only the settings it names. A group such as `styles.done` changes field by field. A list such as `page.tables` is replaced whole.
+- When both name the same setting, `config` wins.
+- `null` sets a setting to `null`, not back to its default.
 
-Each one changes only the settings it names and keeps the rest. A group such as `styles.done` changes field by field, and a list such as `page.tables` is replaced whole. When both name the same setting, `config` wins. A value of `null` sets that setting to `null`. It does not bring back the default. Both take JSON only.
-
-A change in the workflow file applies from the next run. A change in the settings file redraws the chart when you save it on your default branch, if the workflow has the push trigger from [Keep settings in a file](#keep-settings-in-a-file).
-
-To try the settings without editing a file, open the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart as you change them. When it looks right, copy the changed settings from there into the `config` input, or the full JSON into your settings file.
+A change to `config` shows from the next workflow run. Try settings first in the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart.
 
 > [!WARNING]
-> An unknown setting or a bad value stops the run with a message that names the setting and where it came from: the file's path, or `config input`. The styling was checked with Mermaid 12.3.0, but GitHub draws the chart with its own version, so an option may look different there.
+> An unknown setting or a bad value stops the workflow run. The error names the setting and where it came from.
+>
+> Styling was checked with Mermaid 12.3.0, the tool that draws the chart. GitHub may draw some options differently.
 
 | Setting | Allowed values | Default |
 |---|---|---|
@@ -234,7 +242,7 @@ To try the settings without editing a file, open the [settings playground](https
 | `styles.blocked` | the same, for blocked issues | the same as `styles.done` |
 | `styles.external` | the same, for outside issues, open or closed | the same as `styles.done` |
 
-A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color of `null` leaves it to the theme.
+A color is a color name such as `navy`, or a hex code such as `#1f2937`.
 
 <details><summary>More settings</summary>
 
@@ -255,9 +263,7 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
 
-> Viewers without Recursive see Georgia, then Arial, as each viewer gets the first font in the list that their browser has.
-
-Labels, category and title can be any text that is not empty.
+Viewers see the first font in the list that their browser has. Labels, category and title can be any text that is not empty.
 
 | Each `styles.<status>` | Allowed values | Default |
 |---|---|---|
@@ -288,16 +294,15 @@ For example, this hides the Done table and keeps the other three:
 "page": { "tables": ["in_progress", "ready", "blocked"] }
 ```
 
-The settings playground leaves these five out, as its preview shows only the chart.
+The settings playground leaves out the `page` settings.
 
 </details>
 
 ## Good to know
 
-- The action reads issues with the workflow's own token, which cannot edit a discussion, so it writes with the `token` input. Without it, a run that needs to write stops with an error naming the `token` input.
-- Do not edit the discussion by hand. The next run replaces its text.
-- The workflow cannot pin the discussion. The repo owner can pin it by hand.
+- Do not edit the discussion by hand. The next workflow run replaces its text.
+- Only the repo owner can pin the discussion, by hand.
 
 ## For developers
 
-`action.yml` defines the action, and it runs `render.py`, which needs only Python 3, with no extra packages. `AGENTS.md` has the commands for scripts and a preview that writes nothing.
+`action.yml` defines the action and runs `render.py`. [AGENTS.md](AGENTS.md) has the commands and a preview that writes nothing.
