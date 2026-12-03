@@ -106,24 +106,40 @@ To check your settings before anything is written, add `dry-run: true` under `wi
 
 ### Keep settings in a file
 
-This is optional. To keep settings in a JSON file in your repo, make three changes to the workflow:
-
-1. Under `with`, add `config-file: path/to/file.json`.
-2. Under `permissions`, add `contents: read`.
-3. Add the `push` trigger and the `if` line below, so that saving a change to the file redraws the chart.
+This is optional. To keep settings in a JSON file in your repo, use this whole file as `.github/workflows/task-graph.yml`, in place of the one from step 4:
 
 ```yaml
+name: Task graph
 on:
+  issues:
+    types: [opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled]
+  workflow_dispatch:
   push:
-    branches: ['**']
+    branches: [main]
     paths: [path/to/file.json]
+permissions:
+  issues: read
+  discussions: read
+  contents: read
+concurrency:
+  group: task-graph
+  cancel-in-progress: true
 jobs:
   graph:
-    # A push redraws only on the default branch, whatever its name.
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: ComplexRobot/issue-grapher@main
+        with:
+          token: ${{ secrets.TASK_GRAPH_TOKEN }}
+          config-file: path/to/file.json
 ```
 
-Put your file's path in place of `path/to/file.json`, in both places. The `branches` line stops a tag push from starting a run. No checkout step is needed. The action reads the file from GitHub at the commit that started the run.
+It differs from the first file in three places:
+
+- `config-file: path/to/file.json` names your settings file. Put your file's path in place of `path/to/file.json`, in both places.
+- `contents: read` lets the action fetch the file. No checkout step is needed. The action reads the file from GitHub at the commit that started the run.
+- The `push` trigger redraws the chart when you save a change to the file on `main`. If your default branch has another name, write that name in place of `main`. A push to any other branch, or of a tag, starts no run.
 
 ### Inputs
 
@@ -132,11 +148,13 @@ All inputs are optional.
 | Input | What it does | Default |
 |---|---|---|
 | `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a run whose chart has not changed, does not need it | empty |
-| `read-token` | The token that reads issues and the settings file | the workflow's own token |
+| `read-token` | The token that reads issues and the settings file. See below for blockers in other repos | the workflow's own token |
 | `config` | Settings as JSON, written in the workflow. Give only the settings you change | empty |
 | `config-file` | The path of a JSON settings file in your repo. No file is read unless you name one | empty |
 | `dry-run` | `true` draws the chart on the run's summary page and writes nothing | `false` |
 | `summary` | `true` puts the link and the chart on the run's summary page, `false` leaves them off | `true` |
+
+A blocker in another repo shows on the chart only if `read-token` can see that repo. The workflow's own token sees your repo and public repos, so a blocker in another private repo needs a personal access token that can read issues there, passed as `read-token`. The `permissions` in the workflow then no longer limit what the run can read, as they apply only to the workflow's own token.
 
 ### Outputs
 
@@ -162,6 +180,8 @@ Done. Task graph: https://github.com/owner/repo/discussions/1
 ```
 
 The first line says where the settings came from. A dry run prints the text it would have written and ends with `Done. Dry run, nothing written.`
+
+Above these lines the log shows the action's own script, which contains the words `No Python found`. That text is part of the script, not an error. It becomes an error only on a runner with no Python.
 
 The run's summary page, which opens when you click the run on the Actions tab, starts with the same closing line, with the link, and then shows the chart. If the run fails, the summary shows the error instead.
 
