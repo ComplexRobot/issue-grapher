@@ -1,10 +1,10 @@
 {
-  "theme": "neo",
+  "theme": "neo-dark",
   "look": "neo",
   "layout": "dagre",
   "direction": "LR",
   "curve": "basis",
-  "font_family": "Georgia, Arial",
+  "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
   "show_status": true,
   "show_numbers": false,
@@ -14,23 +14,23 @@
   "discussion": { "category": "Announcements", "title": "Task graph" },
   "styles": {
     "done": {
-      "fill": null, "border": null, "text": null, "status_color": "darkorchid",
+      "fill": null, "border": null, "text": null, "status_color": "orchid",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "in_progress": {
-      "fill": null, "border": null, "text": null, "status_color": "saddlebrown",
+      "fill": null, "border": null, "text": null, "status_color": "goldenrod",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "ready": {
-      "fill": null, "border": null, "text": null, "status_color": "darkgreen",
+      "fill": null, "border": null, "text": null, "status_color": "limegreen",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "blocked": {
-      "fill": null, "border": null, "text": null, "status_color": "crimson",
+      "fill": null, "border": null, "text": null, "status_color": "tomato",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "external": {
-      "fill": null, "border": null, "text": null, "status_color": "dimgray",
+      "fill": null, "border": null, "text": null, "status_color": "darkgray",
       "shape": "rounded", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
     }
   },

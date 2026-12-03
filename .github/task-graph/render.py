@@ -18,10 +18,10 @@ MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
 
-# Default status word colour per status: the CSS names nearest GitHub's colours for issue states
-# that reach 4.5:1 on the neo theme's white box.
-STATUS_COLORS = {'done': 'darkorchid', 'in_progress': 'saddlebrown', 'ready': 'darkgreen',
-                 'blocked': 'crimson', 'external': 'dimgray'}
+# Default status word colour per status: the CSS names nearest GitHub's dark-mode colours for
+# issue states that reach 4.5:1 on the neo-dark theme's box (#2a2020).
+STATUS_COLORS = {'done': 'orchid', 'in_progress': 'goldenrod', 'ready': 'limegreen',
+                 'blocked': 'tomato', 'external': 'darkgray'}
 STATUSES = tuple(STATUS_COLORS)
 THEMES = ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
           'redux', 'redux-dark', 'redux-color', 'redux-dark-color')
@@ -37,8 +37,10 @@ ELLIPSIS = '\u2026'
 # Font names of plain words: Mermaid drops a font list with a hyphen or a single quote.
 FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za-z][A-Za-z0-9]*'
                      r'(?: [A-Za-z][A-Za-z0-9]*)*)*')
-# Always sent: GitHub draws each box as a link; ask for no underline and the status's text colour.
-LINK_CSS = 'a, a * {text-decoration: none !important} .nodeLabel * {color: inherit !important}'
+# Always sent: GitHub draws each box as a link and colours the link's label; ask for no underline,
+# and for the label to keep its box's text colour (the theme's, or the status's `text`).
+LINK_CSS = ('a, a * {text-decoration: none !important} '
+            '.nodeLabel, .nodeLabel * {color: inherit !important}')
 
 
 def number(low, high=None):
@@ -53,7 +55,7 @@ def or_null(check):
 
 
 COLOUR = (lambda v: isinstance(v, str) and bool(COLOR_RE.fullmatch(v))
-          and v not in RESERVED_COLOURS, 'a hex colour such as #1f2937 or a CSS colour name')
+          and v not in RESERVED_COLOURS, 'a hex color such as #1f2937 or a CSS color name')
 TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), 'a non-empty string')
 FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
         'font names such as Arial, Helvetica: letters, digits and spaces, split by commas')
@@ -66,13 +68,13 @@ FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
 # `{}` takes the value or its Mermaid text, `*` the status, and null or empty text adds nothing.
 # Rows without `emit` are read where they are used.
 OPTIONS = (
-    ('theme', 'neo', THEMES, 'front theme: {}'),
+    ('theme', 'neo-dark', THEMES, 'front theme: {}'),
     ('look', 'neo', ('classic', 'handDrawn', 'neo'), 'front look: {}'),
     ('layout', 'dagre', ('dagre', 'elk'), 'front layout: {}'),
     ('direction', 'LR', ('LR', 'RL', 'TB', 'BT'), None),
     ('curve', 'basis', ('basis', 'linear', 'step', 'stepAfter', 'monotoneX'),
      'front flowchart.curve: {}'),
-    ('font_family', 'Georgia, Arial', or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
+    ('font_family', 'Recursive, Georgia, Arial', or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
     ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
     ('show_status', True, (False, True), None),
     ('show_numbers', False, (False, True), None),

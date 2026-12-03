@@ -37,7 +37,7 @@ GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 .github/task-graph/render.
 ```
 
 ## Config
-A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_numbers`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colours, status word colour, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`) and `arrows`. Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
+A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_numbers`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colors, status word color, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`) and `arrows`. Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
 
 An unknown key fails the run, and the error names the key and the allowed keys. A bad value also fails the run, and the error names the key, the value and what is allowed. `arrows.width` must be null while an arrow style is `thick`.
 
