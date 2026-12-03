@@ -687,15 +687,33 @@ jobs:
           EOF
 
   systems:
-    name: S9 ${{ matrix.os }} with its own Python
+    name: S9 ${{ matrix.os }} with its own Python${{ matrix.console == 'ascii' && ', ASCII console' || '' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Every free runner for a public repo: the -latest label where a system has one, else
+        # its newest label (Linux and Windows on Arm, macOS on Intel), and the single-CPU
+        # ubuntu-slim container. Future: the older labels ubuntu-24.04, ubuntu-22.04 and their
+        # -arm twins, windows-2022, macos-15, macos-15-intel, and xcode-27 (macOS 27).
+        os: [ubuntu-latest, ubuntu-slim, ubuntu-26.04-arm, windows-latest, windows-11-arm, macos-latest, macos-26-intel]
+        console: [utf-8]
+        include:
+          # The narrowest console: the C locale and ASCII stdio, and on Windows UTF-8 mode off.
+          - os: ubuntu-latest
+            console: ascii
+          - os: windows-latest
+            console: ascii
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      # Through GITHUB_ENV, so the action and the direct runs below get it as well. Not yet
+      # PYTHONUTF8=0 on Linux: with LC_ALL=C it makes Python read the config input as ASCII.
+      - name: Narrow the console to ASCII
+        if: matrix.console == 'ascii'
+        run: |
+          printf '%s\n' LANG=C LC_ALL=C PYTHONIOENCODING=ascii >> "$GITHUB_ENV"
+          [ "$RUNNER_OS" != Windows ] || echo PYTHONUTF8=0 >> "$GITHUB_ENV"
       - name: Show the Python the action will find
         run: |
           for name in python3 python; do
@@ -730,6 +748,7 @@ jobs:
           `check DIR`: check the files of the run against that stub."""
           import io, json, os, re, shutil, sys
           from http.server import BaseHTTPRequestHandler, HTTPServer
+          from socketserver import TCPServer
 
           TITLES = ['Gr\u00fc\u00dfe \u2192 \u6771\u4eac \U0001F600',
                     '\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u2713 \U0001F680']
@@ -794,7 +813,12 @@ jobs:
               return found
 
           if sys.argv[1] == 'serve':
-              server = HTTPServer(('127.0.0.1', 0), Stub)
+              class Server(HTTPServer):
+                  def server_bind(self):  # HTTPServer's reverse lookup takes 35 s on macOS runners
+                      TCPServer.server_bind(self)
+                      self.server_name, self.server_port = '127.0.0.1', self.server_address[1]
+
+              server = Server(('127.0.0.1', 0), Stub)
               server.timeout = 60
               with open(f'{d}/port.tmp', 'w') as file:
                   print(server.server_port, end='', file=file)
@@ -841,6 +865,11 @@ jobs:
           if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
           "$python" "$RUNNER_TEMP/s9/s9.py" check "$RUNNER_TEMP/s9"
 
+  # The newest build of every Python line that actions/setup-python installs on a current
+  # runner, each on the newest image that has it, and the oldest and newest on Windows and macOS.
+  # The action needs Python 3.6 or newer: an older one must end in the one annotation that names
+  # it, never in a traceback. Future: these lines on the other images, and each new line, such as
+  # 3.17, as setup-python adds it (allow-prereleases picks its alphas).
   python-versions:
     name: S10 Python ${{ matrix.python }} on ${{ matrix.os }}
     strategy:
@@ -852,6 +881,49 @@ jobs:
             os: ubuntu-24.04
           - python: '3.15'
             os: ubuntu-latest
+          # 3.7 is built for Ubuntu up to 22.04, 3.8 up to 24.04.
+          - python: '3.7'
+            os: ubuntu-22.04
+          - python: '3.8'
+            os: ubuntu-24.04
+          - python: '3.10'
+            os: ubuntu-latest
+          - python: '3.11'
+            os: ubuntu-latest
+          - python: '3.12'
+            os: ubuntu-latest
+          - python: '3.13'
+            os: ubuntu-latest
+          - python: '3.14'
+            os: ubuntu-latest
+          # A pre-release until 3.16.0 is out.
+          - python: '3.16'
+            os: ubuntu-latest
+          - python: '3.14t'
+            os: ubuntu-latest
+            want: CPython 3.14 free-threaded
+          # Other implementations: the newest PyPy line, and GraalPy.
+          - python: pypy3.12
+            os: ubuntu-latest
+            want: PyPy 3.12
+          - python: graalpy-25.6
+            os: ubuntu-latest
+            want: GraalVM 3.13
+          # Windows: 3.5, too old, names both commands because this build has python3.exe too
+          # (the 3.0 to 3.4 builds have none, so the runner's own python3 runs instead).
+          - python: '3.5'
+            os: windows-latest
+            error: python3 is 3.5 and python is 3.5
+          - python: '3.6'
+            os: windows-latest
+          - python: '3.16'
+            os: windows-latest
+          # macOS: 3.8 is the oldest line built for Apple silicon. The Intel builds of 3.5 to 3.7
+          # have no ssl module, and setup-python fails to install them.
+          - python: '3.8'
+            os: macos-latest
+          - python: '3.16'
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -859,20 +931,173 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+          allow-prereleases: true
       - name: The action will find this Python
         env:
-          WANT: ${{ matrix.python }}
+          WANT: ${{ matrix.want || format('CPython {0}', matrix.python) }}
         run: |
           if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
-          got=$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-          echo "$python is Python $got"
+          got=$("$python" -c 'import platform, sys, sysconfig; print("%s %d.%d%s" % (
+            platform.python_implementation(), sys.version_info[0], sys.version_info[1],
+            " free-threaded" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""))')
+          echo "$python is $got"
           [ "$got" = "$WANT" ] || { echo "::error title=S10::$python is $got, not $WANT"; exit 1; }
       - id: s10
+        continue-on-error: ${{ matrix.error != null }}
         uses: ./
         with:
           dry-run: true
       - name: The result is dry-run
+        if: matrix.error == null
         env:
           RESULT: ${{ steps.s10.outputs.result }}
         run: |
           [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }
+      - name: S10 too old a Python ends in one annotation that names it
+        if: matrix.error != null
+        env:
+          OUTCOME: ${{ steps.s10.outcome }}
+          FOUND: ${{ matrix.error }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S10::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          # The action's own script, run as the action runs it, keeping what it prints.
+          d="$RUNNER_TEMP/s10"; mkdir -p "$d"; : > "$d/output"
+          awk '/^      run: [|]/ { body = 1; next } body' action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          code=0
+          GITHUB_ACTION_PATH="$PWD" GITHUB_OUTPUT="$d/output" bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          if [ "$FOUND" = 'no Python' ]; then
+            want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          else
+            want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
+          fi
+          ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
+            [ "$1" = 1 ] && [ -z "$3" ] &&
+              [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
+          ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S10::not exit 1 with the one line '$want' alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" || { echo '::error title=S10 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "$stdout" 'SyntaxError: invalid syntax' ||
+            { echo '::error title=S10 self-test::the check misses: a traceback'; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
+          ! ok "$code" "${stdout%?}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
+          [ "$FOUND" = 'no Python' ] || ! ok "$code" "$(printf '%s' "$stdout" | tr 0-9 1-90)" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: another version'; failed=1; }
+          exit $failed
+
+  # Python in job containers: the lines setup-python no longer builds, from the distributions and
+  # official images that still ship them, and musl. In an image with a glibc older than 2.28 the
+  # node of actions/checkout cannot start, so the job fetches the commit itself. Future: more
+  # images, such as debian:stable-slim, fedora:latest, python:3-alpine, python:3-slim, python:3.4,
+  # python:2.7-slim and centos:6 (Python 2.6), which passed once by hand.
+  python-images:
+    name: S10 ${{ matrix.image }} with its own Python${{ matrix.error && format(' ({0})', matrix.error) || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl instead of glibc, and no bash until installed.
+          - image: alpine:latest
+            install: apk add --no-cache bash python3
+          # Python 3.6, the oldest line the action runs on, as RHEL 8 and Ubuntu 18.04 ship it.
+          - image: rockylinux:8
+            install: dnf install -yq python3
+          - image: ubuntu:18.04
+            install: apt-get update -q && apt-get install -yq python3 curl ca-certificates
+            fetch: true
+          # Too old: only python, 2.7; only python3, 3.5; both, 3.3, the oldest image that pulls.
+          - image: centos:7
+            fetch: true
+            error: python is 2.7
+          - image: ubuntu:16.04
+            install: apt-get update -q && apt-get install -yq python3 curl ca-certificates
+            fetch: true
+            error: python3 is 3.5
+          - image: python:3.3
+            fetch: true
+            error: python3 is 3.3 and python is 3.3
+          - image: alpine:latest
+            install: apk add --no-cache bash
+            error: no Python
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 10
+    steps:
+      - name: Install what the image lacks
+        if: matrix.install
+        shell: sh
+        env:
+          INSTALL: ${{ matrix.install }}
+        run: sh -c "$INSTALL"
+      - if: ${{ !matrix.fetch }}
+        uses: actions/checkout@v7
+      # A public repo's commit, as GitHub serves it to anyone.
+      - name: Fetch the commit without node
+        if: matrix.fetch
+        shell: sh
+        run: curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz" | tar -xz --strip-components=1
+      - name: Show the Python the action will find
+        run: |
+          for name in python3 python; do
+            if "$name" -c 'import sys' >/dev/null 2>&1; then
+              echo "$name: $("$name" --version 2>&1)"
+            else
+              echo "$name: does not run"
+            fi
+          done
+      - id: s10
+        continue-on-error: ${{ matrix.error != null }}
+        uses: ./
+        with:
+          dry-run: true
+      - name: The result is dry-run
+        if: matrix.error == null
+        env:
+          RESULT: ${{ steps.s10.outputs.result }}
+        run: |
+          [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }
+      - name: S10 too old a Python ends in one annotation that names it
+        if: matrix.error != null
+        env:
+          OUTCOME: ${{ steps.s10.outcome }}
+          FOUND: ${{ matrix.error }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S10::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          # The action's own script, run as the action runs it, keeping what it prints.
+          d="$RUNNER_TEMP/s10"; mkdir -p "$d"; : > "$d/output"
+          awk '/^      run: [|]/ { body = 1; next } body' action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          code=0
+          GITHUB_ACTION_PATH="$PWD" GITHUB_OUTPUT="$d/output" bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          if [ "$FOUND" = 'no Python' ]; then
+            want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          else
+            want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
+          fi
+          ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
+            [ "$1" = 1 ] && [ -z "$3" ] &&
+              [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
+          ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S10::not exit 1 with the one line '$want' alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" || { echo '::error title=S10 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "$stdout" 'SyntaxError: invalid syntax' ||
+            { echo '::error title=S10 self-test::the check misses: a traceback'; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
+          ! ok "$code" "${stdout%?}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
+          [ "$FOUND" = 'no Python' ] || ! ok "$code" "$(printf '%s' "$stdout" | tr 0-9 1-90)" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: another version'; failed=1; }
+          exit $failed
