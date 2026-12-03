@@ -46,7 +46,7 @@ flowchart TB
 
 ## What it does
 
-issue-grapher is a workflow, a small job that GitHub runs for you on its own servers. When an issue is opened, edited, closed, reopened, deleted, moved or relabeled, it redraws a chart of every issue labeled `task` and posts it in one Discussion, a forum-style page inside your repo.
+issue-grapher is a GitHub Action, a ready-made step for a workflow. A workflow is a small job that GitHub runs for you on its own servers. When an issue is opened, edited, closed, reopened, deleted, moved or relabeled, it redraws a chart of every issue labeled `task` and posts it in one Discussion, a forum-style page inside your repo.
 
 - Each box is an issue, with its status written in color under the title. Boxes for issues outside the task list have a dashed border.
 - Each arrow points from an issue to the issue it holds up. Arrows from outside issues are dotted.
@@ -70,13 +70,108 @@ An issue closed as "not planned" or as a duplicate is left off the chart, with i
 
 1. Create a label (a tag you can put on issues) named `task`.
 2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
-3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions.
+3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) under Settings, Secrets and variables, Actions. This guide names it `TASK_GRAPH_TOKEN`. Any name works if the workflow uses the same one.
 
    A token with an expiry date stops working on that date, so put a new one in the secret before then.
-4. Last, add these three files to your default branch, usually `main`, at the same paths. This starts the first run, which creates the `Live dependency graph` discussion.
-   - `.github/workflows/task-graph.yml`
-   - `.github/task-graph/render.py`
-   - `.github/task-graph/config.json`
+4. Add this one file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
+
+   ```yaml
+   name: Task graph
+   on:
+     issues:
+       types: [opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled]
+     workflow_dispatch:
+   permissions:
+     issues: read
+     discussions: read
+   concurrency:
+     group: task-graph
+     cancel-in-progress: true
+   jobs:
+     graph:
+       runs-on: ubuntu-latest
+       timeout-minutes: 5
+       steps:
+         - uses: ComplexRobot/issue-grapher@main
+           with:
+             token: ${{ secrets.TASK_GRAPH_TOKEN }}
+             config: |
+               { "direction": "LR", "show_numbers": true }
+   ```
+
+   The `config` lines are optional. They change two settings, and [Settings](#settings) lists the rest.
+5. Last, start the first run: on the Actions tab, under Task graph, press **Run workflow**. It creates the `Live dependency graph` discussion. After that, every issue change redraws it.
+
+To check your settings before anything is written, add `dry-run: true` under `with`. The run then draws the chart on its summary page and writes nothing.
+
+### Keep settings in a file
+
+This is optional. To keep settings in a JSON file in your repo, make three changes to the workflow:
+
+1. Under `with`, add `config-file: path/to/file.json`.
+2. Under `permissions`, add `contents: read`.
+3. Add the `push` trigger and the `if` line below, so that saving a change to the file redraws the chart.
+
+```yaml
+on:
+  push:
+    branches: ['**']
+    paths: [path/to/file.json]
+jobs:
+  graph:
+    # A push redraws only on the default branch, whatever its name.
+    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+```
+
+Put your file's path in place of `path/to/file.json`, in both places. The `branches` line stops a tag push from starting a run. No checkout step is needed. The action reads the file from GitHub at the commit that started the run.
+
+### Inputs
+
+All inputs are optional.
+
+| Input | What it does | Default |
+|---|---|---|
+| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a run whose chart has not changed, does not need it | empty |
+| `read-token` | The token that reads issues and the settings file | the workflow's own token |
+| `config` | Settings as JSON, written in the workflow. Give only the settings you change | empty |
+| `config-file` | The path of a JSON settings file in your repo. No file is read unless you name one | empty |
+| `dry-run` | `true` draws the chart on the run's summary page and writes nothing | `false` |
+| `summary` | `true` puts the link and the chart on the run's summary page, `false` leaves them off | `true` |
+
+### Outputs
+
+A later step in the same job can read these. Give the action's step an `id`, such as `id: graph`, and read `${{ steps.graph.outputs.result }}`.
+
+| Output | After a normal run | After a dry run |
+|---|---|---|
+| `result` | `created`, `updated` or `unchanged` | `dry-run` |
+| `changed` | `true` if the discussion was created or updated, `false` if it was unchanged | `false` |
+| `discussion-number` | the discussion's number | empty |
+| `discussion-url` | the link to the discussion | empty |
+
+### What a run prints
+
+Each run prints one short line per stage, then a closing line with the link. For example:
+
+```text
+config: defaults, .github/graph.json (3 settings), config input (2 settings)
+issues: 9 tasks, 1 outside issue, 11 links
+graph: 10 boxes, 11 arrows
+discussion: updated #1
+Done. Task graph: https://github.com/owner/repo/discussions/1
+```
+
+The first line says where the settings came from. A dry run prints the text it would have written and ends with `Done. Dry run, nothing written.`
+
+The run's summary page, which opens when you click the run on the Actions tab, starts with the same closing line, with the link, and then shows the chart. If the run fails, the summary shows the error instead.
+
+### Where it runs
+
+It runs on GitHub's own Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`, with the Python that is already on them. It installs nothing. Tested on Python 3.9 to 3.15.
+
+Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the run cannot write.
+
+`@main` always runs the newest code. To stay on one version, put a full commit SHA from [the commit list](../../commits/main) in place of `main`, such as `ComplexRobot/issue-grapher@` followed by the 40 characters of the SHA, and change it when you want an update.
 
 ## Day to day
 
@@ -92,12 +187,19 @@ Adding or removing a "blocked by" link does not start a run, and neither does as
 
 ## Settings
 
-All settings live in `.github/task-graph/config.json`. Leave one out to use its default, and save a change on your default branch, usually `main`, to redraw the chart.
+Every setting has a built-in default, listed below. Two inputs change them, and both are optional:
 
-To try the settings without editing a file, open the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart as you change them. When it looks right, copy the finished `config.json` from there into your repo.
+- `config-file` names a JSON file in your repo.
+- `config` holds JSON written in the workflow itself.
+
+Each one changes only the settings it names and keeps the rest. A group such as `styles.done` changes field by field, and a list such as `page.tables` is replaced whole. When both name the same setting, `config` wins. A value of `null` sets that setting to `null`. It does not bring back the default. Both take JSON only.
+
+A change in the workflow file applies from the next run. A change in the settings file redraws the chart when you save it on your default branch, if the workflow has the push trigger from [Keep settings in a file](#keep-settings-in-a-file).
+
+To try the settings without editing a file, open the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart as you change them. When it looks right, copy the changed settings from there into the `config` input, or the full JSON into your settings file.
 
 > [!WARNING]
-> An unknown setting or a bad value stops the run with a message that names the setting. The styling was checked with Mermaid 12.3.0, but GitHub draws the chart with its own version, so an option may look different there.
+> An unknown setting or a bad value stops the run with a message that names the setting and where it came from: the file's path, or `config input`. The styling was checked with Mermaid 12.3.0, but GitHub draws the chart with its own version, so an option may look different there.
 
 | Setting | Allowed values | Default |
 |---|---|---|
@@ -172,10 +274,10 @@ The settings playground leaves these five out, as its preview shows only the cha
 
 ## Good to know
 
-- The workflow reads issues with GitHub's built-in access, which cannot edit a discussion, so it writes with `TASK_GRAPH_TOKEN`. Without that secret, a run that needs to write stops with an error naming it.
+- The action reads issues with the workflow's own token, which cannot edit a discussion, so it writes with the `token` input. Without it, a run that needs to write stops with an error naming the `token` input.
 - Do not edit the discussion by hand. The next run replaces its text.
 - The workflow cannot pin the discussion. The repo owner can pin it by hand.
 
 ## For developers
 
-`render.py` needs only Python 3, with no extra packages. `AGENTS.md` has the commands for scripts and a preview that writes nothing.
+`action.yml` defines the action, and it runs `render.py`, which needs only Python 3, with no extra packages. `AGENTS.md` has the commands for scripts and a preview that writes nothing.

@@ -1,7 +1,7 @@
 ## Files
-- `.github/workflows/task-graph.yml`: runs `render.py` on the issue events that can change the graph (opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled), on `workflow_dispatch`, and on a push to the default branch that changes `.github/task-graph/**`.
-- `.github/task-graph/render.py`: Python 3, standard library only. Reads every `task` issue and writes the graph.
-- `.github/task-graph/config.json`: styling, naming and the page under the graph. Keys are under Config.
+- `action.yml`: composite action. Inputs `token`, `read-token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. Outputs `result`, `changed`, `discussion-number`, `discussion-url`.
+- `render.py`: one file, Python 3, standard library only. Reads every `task` issue, writes the graph, the outputs and the run summary.
+- `.github/workflows/task-graph.yml`: this repo's graph. Checks out and runs `uses: ./` with no config on the issue events that can change the graph (opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled), on `workflow_dispatch`, and on a push to the default branch that changes `render.py`, `action.yml` or the workflow. `test-action.yml` beside it tests the action, dry runs only.
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
 
 ## Status rules
@@ -31,15 +31,15 @@ Replace `N` and `BLOCKER_DB_ID`. gh fills in `{owner}/{repo}` from the checkout.
 After any link change, run `gh workflow run task-graph.yml`. No workflow trigger fires on a link change.
 
 ## Local preview
-Prints the body and writes nothing. The token needs read access to issues.
+Prints the body and writes nothing. The token needs read access to issues. Add `--config-file PATH` for a settings file, `--config JSON` for inline settings.
 ```
-GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 .github/task-graph/render.py --dry-run
+GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 render.py --dry-run
 ```
 
 ## Config
-A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_done`, `show_numbers`, `show_repo`, `repo_max`, `repo_color`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colors, status word color, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`), `arrows` and `page` (which status tables show and in what order, Done folded or open, counts, note, credit). Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
+This repo has no config file. Defaults are the `OPTIONS` table in `render.py`. Sources, in order: defaults, the `config-file` JSON file, the `config` inline JSON. Each replaces only the keys it names (groups merge key by key, lists are replaced whole), so inline wins. `null` sets null, not the default. JSON only. A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_done`, `show_numbers`, `show_repo`, `repo_max`, `repo_color`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colors, status word color, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`), `arrows` and `page` (which status tables show and in what order, Done folded or open, counts, note, credit). Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
 
-An unknown key fails the run, and the error names the key and the allowed keys. A bad value also fails the run, and the error names the key, the value and what is allowed. `arrows.width` must be null while an arrow style is `thick`.
+An unknown key or a bad value fails the run. The error names the key, the value, what is allowed and the source: the file path, or `config input`. `arrows.width` must be null while an arrow style is `thick`.
 
 ## Permissions
-The workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes `github.token` as `GITHUB_TOKEN` for reads. The `TASK_GRAPH_TOKEN` secret, a token with Discussions read and write, creates and edits the discussion.
+The action takes the write token, Discussions read and write, as its `token` input, and reads with `read-token`, default `github.token`. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs need no `token`.
