@@ -1,8 +1,8 @@
 {
-  "theme": "redux-dark",
-  "look": "neo",
+  "theme": "forest",
+  "look": "handDrawn",
   "layout": "dagre",
-  "direction": "TB",
+  "direction": "LR",
   "curve": "basis",
   "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
