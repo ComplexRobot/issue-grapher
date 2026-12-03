@@ -379,8 +379,6 @@ function tgpMakeGenerator(SPEC) {
     const others = [...new Set(keys.map((k) => JSON.parse(k)).filter((k) => k[0]).map((k) => k[1]))].sort(cmpStr);
     const ids = new Map(keys.map((k) => [k, nodeId(JSON.parse(k), nodes.get(k)[1], others)]));
     const styles = config.styles, arrows = config.arrows;
-    const markdown = config.show_status;
-    const escape = markdown ? markdownLabelText : mermaidText;
     const lines = ['flowchart ' + config.direction];
     // A closed external blocker keeps the external box, with the word `done`.
     const closed = keys.filter((k) => nodes.get(k)[1] === 'external' && nodes.get(k)[0].state === 'CLOSED')
@@ -388,7 +386,6 @@ function tgpMakeGenerator(SPEC) {
     for (const key of keys) {
       const [item, st] = nodes.get(key);
       const word = item.state === 'CLOSED' ? 'done' : st;
-      let label = escape(shorten(item.title, config.title_max));
       // Another repo's name with show_repo (no owner when it is this repo's owner), cut to
       // repo_max, on its own first line; `#n` with show_numbers joins it there when
       // number_on_own_line, else goes before the title.
@@ -397,15 +394,25 @@ function tgpMakeGenerator(SPEC) {
         const cut = item.repo.indexOf('/');
         const owner = cut < 0 ? item.repo : item.repo.slice(0, cut);
         const same = owner.toLowerCase() === repo.split('/')[0].toLowerCase();
-        name = escape(shorten(same ? (cut < 0 ? '' : item.repo.slice(cut + 1)) : item.repo, config.repo_max));
+        name = shorten(same ? (cut < 0 ? '' : item.repo.slice(cut + 1)) : item.repo, config.repo_max);
       }
+      // A Markdown label with show_status, or for the REPO_CSS hook on a box with a name.
+      const markdown = config.show_status || Boolean(name);
+      const escape = markdown ? markdownLabelText : mermaidText;
+      let label = escape(shorten(item.title, config.title_max));
+      name = escape(name);
       let num = config.show_numbers ? '#' + item.number : '';
       num = markdown ? escape(num) : num;
       const ownLine = config.number_on_own_line;
       if (name && ownLine) [name, num] = [name + num, ''];
       if (num) label = num + (ownLine ? '\n' : ' ') + label;
-      if (name) label = (markdown ? '*' + name + '*' : name) + '\n' + label;  // the REPO_CSS hook
-      if (markdown) label = '`' + (label || '#32;') + '\n**' + word.split('_').join('-') + '**`';
+      if (name) label = '*' + name + '*\n' + label;  // the REPO_CSS hook
+      if (config.show_status) {
+        // A Markdown string (in backticks) with the status word in bold on the last line.
+        label = '`' + (label || '#32;') + '\n**' + word.split('_').join('-') + '**`';
+      } else if (markdown) {
+        label = '`' + label + '`';
+      }
       label = label || ' ';
       const shape = SPEC.shapes[styles[st].shape];
       const half = Math.floor(shape.length / 2);
@@ -428,7 +435,7 @@ function tgpMakeGenerator(SPEC) {
       const members = keys.filter((k) => nodes.get(k)[1] === name).map((k) => ids.get(k));
       if (members.length) lines.push('  class ' + members.join(',') + ' ' + name);
     }
-    if (closed.length && markdown) lines.push('  class ' + closed.join(',') + ' closed');
+    if (closed.length && config.show_status) lines.push('  class ' + closed.join(',') + ' closed');
     return lines.join('\n') + '\n';
   }
   // front_matter + diagram_text, as render() puts them between ```mermaid and ```.
@@ -476,7 +483,7 @@ function tgpMakeGenerator(SPEC) {
       throw new Fail('diagram has ' + pyLen(diagram) + ' characters, over the limit of ' + SPEC.maxDiagram +
                      '. ' + hint(done.concat(titles, boxes())));
     }
-    const repoNames = config.show_status && config.show_repo && [...nodes.keys()].some((k) => JSON.parse(k)[0]);
+    const repoNames = config.show_repo && [...nodes.keys()].some((k) => JSON.parse(k)[0]);
     const closedExternal = [...nodes.values()].some(([item, st]) => st === 'external' && item.state === 'CLOSED');
     return frontMatter(config, repoNames, closedExternal) + diagram;
   }

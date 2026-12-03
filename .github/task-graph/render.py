@@ -52,10 +52,10 @@ FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za
 # and for the label to keep its box's text colour (the theme's, or the status's `text`).
 LINK_CSS = ('a, a * {text-decoration: none !important} '
             '.nodeLabel, .nodeLabel * {color: inherit !important}')
-# Sent while a box shows another repo's name in a Markdown label, where that name (and its number
-# with number_on_own_line) is in italics (`<em>`, which no escaped title can make): keep it on one
-# line, upright unless the box's own `italic` style makes the whole label italic. A set
-# `repo_color` adds its colour, `!important` to beat LINK_CSS.
+# Sent while a box shows another repo's name, always in a Markdown label, where that name (and
+# its number with number_on_own_line) is in italics (`<em>`, which no escaped title can make):
+# keep it on one line, upright unless the box's own `italic` style makes the whole label italic.
+# A set `repo_color` adds its colour, `!important` to beat LINK_CSS.
 REPO_CSS = '.nodeLabel em {font-style: inherit; white-space: nowrap}'
 
 
@@ -405,7 +405,7 @@ def render(issues, config):
         if len(diagram) > MAX_DIAGRAM:
             raise Fail(f'diagram has {len(diagram)} characters, over the limit of {MAX_DIAGRAM}. '
                        + hint(done + titles + boxes()))
-        repo_names = config['show_status'] and config['show_repo'] and any(key[0] for key in nodes)
+        repo_names = config['show_repo'] and any(key[0] for key in nodes)
         chart = ('```mermaid\n' + front_matter(config, repo_names, 'external' in closed) + diagram
                  + '```')
     page = config['page']
@@ -478,8 +478,6 @@ def diagram_text(nodes, edges, repo, config):
     others = sorted({key[1] for key in keys if key[0]})
     ids = {key: node_id(key, nodes[key][1], others) for key in keys}
     styles, arrows = config['styles'], config['arrows']
-    markdown = config['show_status']
-    escape = markdown_label_text if markdown else mermaid_text
     lines = [f'flowchart {config["direction"]}']
     # A closed external blocker keeps the external box, with the word `done`.
     closed = [ids[k] for k in keys if nodes[k][1] == 'external'
@@ -487,7 +485,6 @@ def diagram_text(nodes, edges, repo, config):
     for key in keys:
         item, status = nodes[key]
         word = 'done' if item['state'] == 'CLOSED' else status
-        label = escape(shorten(item['title'], config['title_max']))
         # Another repo's name with show_repo (no owner when it is this repo's owner), cut to
         # repo_max, on its own first line; `#n` with show_numbers joins it there when
         # number_on_own_line, else goes before the title. Real line breaks: `<br/>` makes
@@ -496,7 +493,11 @@ def diagram_text(nodes, edges, repo, config):
         if key[0] and config['show_repo']:
             owner, _, short = item['repo'].partition('/')
             same = owner.lower() == repo.partition('/')[0].lower()
-            name = escape(shorten(short if same else item['repo'], config['repo_max']))
+            name = shorten(short if same else item['repo'], config['repo_max'])
+        # A Markdown label with show_status, or for the REPO_CSS hook on a box with a name.
+        markdown = config['show_status'] or bool(name)
+        escape = markdown_label_text if markdown else mermaid_text
+        label, name = escape(shorten(item['title'], config['title_max'])), escape(name)
         number = f'#{item["number"]}' if config['show_numbers'] else ''
         number = escape(number) if markdown else number
         own_line = config['number_on_own_line']
@@ -505,10 +506,12 @@ def diagram_text(nodes, edges, repo, config):
         if number:
             label = number + ('\n' if own_line else ' ') + label
         if name:
-            label = (f'*{name}*' if markdown else name) + '\n' + label  # the REPO_CSS hook
-        if markdown:
+            label = f'*{name}*\n{label}'  # the REPO_CSS hook
+        if config['show_status']:
             # A Markdown string (in backticks) with the status word in bold on the last line.
             label = f'`{label or "#32;"}\n**{word.replace("_", "-")}**`'
+        elif markdown:
+            label = f'`{label}`'
         label = label or ' '  # an empty label is a Mermaid syntax error
         shape = SHAPES[styles[status]['shape']]
         half = len(shape) // 2
@@ -529,7 +532,7 @@ def diagram_text(nodes, edges, repo, config):
         members = [ids[k] for k in keys if nodes[k][1] == name]
         if members:
             lines.append(f'  class {",".join(members)} {name}')
-    if closed and markdown:  # no classDef: the class only colours the status word
+    if closed and config['show_status']:  # no classDef: the class only colours the status word
         lines.append(f'  class {",".join(closed)} closed')
     return '\n'.join(lines) + '\n'
 
