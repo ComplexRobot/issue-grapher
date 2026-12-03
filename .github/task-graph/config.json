@@ -7,6 +7,7 @@
   "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
   "show_status": true,
+  "show_done": true,
   "show_numbers": false,
   "number_on_own_line": false,
   "title_max": 25,

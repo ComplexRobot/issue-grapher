@@ -46,7 +46,7 @@ flowchart TB
 
 ## What it does
 
-issue-grapher is a workflow, a small job that GitHub runs for you on its own servers. Whenever an issue changes, it redraws a chart of every issue labelled `task` and posts it in one Discussion, a forum-style page inside your repo.
+issue-grapher is a workflow, a small job that GitHub runs for you on its own servers. When an issue is opened, edited, closed, reopened, deleted, moved or relabeled, it redraws a chart of every issue labeled `task` and posts it in one Discussion, a forum-style page inside your repo.
 
 - Each box is an issue, with its status written in color under the title. Boxes for issues outside the task list have a dashed border.
 - Each arrow points from an issue to the issue it holds up. Arrows from outside issues are dotted.
@@ -56,15 +56,15 @@ issue-grapher is a workflow, a small job that GitHub runs for you on its own ser
 
 Each box shows the issue's title, with its status written in bold and in color on the line below.
 
-| Status word | Color | When |
-|---|---|---|
-| **done** | ![purple](docs/swatches/mediumpurple.svg)&nbsp;purple | The issue is closed |
-| **in-progress** | ![yellow](docs/swatches/goldenrod.svg)&nbsp;yellow | Open and labelled `in-progress` |
-| **ready** | ![green](docs/swatches/forestgreen.svg)&nbsp;green | Open, not in progress, and nothing it waits on is still open |
-| **blocked** | ![red](docs/swatches/firebrick.svg)&nbsp;red | Open, not in progress, and waiting on at least one open issue |
-| **external** | ![gray](docs/swatches/darkgray.svg)&nbsp;gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| Status word | | Color | When |
+|---|---|---|---|
+| **done** | ![purple](docs/swatches/mediumpurple.svg) | purple | The issue is closed |
+| **in-progress** | ![yellow](docs/swatches/goldenrod.svg) | yellow | Open and labeled `in-progress` |
+| **ready** | ![green](docs/swatches/forestgreen.svg) | green | Open, not in progress, and nothing it waits on is still open |
+| **blocked** | ![red](docs/swatches/firebrick.svg) | red | Open, not in progress, and waiting on at least one open issue |
+| **external** | ![gray](docs/swatches/darkgray.svg) | gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
 
-An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows.
+An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows. To leave done issues off too, set `show_done` to `false`.
 
 ## Set it up
 
@@ -73,7 +73,7 @@ An issue closed as "not planned" or as a duplicate is left off the chart, with i
 3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions.
 
    A token with an expiry date stops working on that date, so put a new one in the secret before then.
-4. Last, add these three files to `main`, at the same paths. This starts the first run, which creates the `Live dependency graph` discussion.
+4. Last, add these three files to your default branch, usually `main`, at the same paths. This starts the first run, which creates the `Live dependency graph` discussion.
    - `.github/workflows/task-graph.yml`
    - `.github/task-graph/render.py`
    - `.github/task-graph/config.json`
@@ -88,11 +88,11 @@ An issue closed as "not planned" or as a duplicate is left off the chart, with i
 | Done | Close the issue |
 | Gone from the chart | Close it as not planned or as a duplicate |
 
-Adding or removing a "blocked by" link does not start a run. The chart catches up at the next issue change, or straight away when you press **Run workflow** on the Actions tab, under Task graph.
+Adding or removing a "blocked by" link does not start a run, and neither does assigning an issue or setting its milestone. The chart catches up at the next issue change that does, or straight away when you press **Run workflow** on the Actions tab, under Task graph.
 
 ## Settings
 
-All settings live in `.github/task-graph/config.json`. Leave one out to use its default, and save a change on `main` to redraw the chart.
+All settings live in `.github/task-graph/config.json`. Leave one out to use its default, and save a change on your default branch, usually `main`, to redraw the chart.
 
 To try the settings without editing a file, open the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart as you change them. When it looks right, copy the finished `config.json` from there into your repo.
 
@@ -105,6 +105,7 @@ To try the settings without editing a file, open the [settings playground](https
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `TB` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
+| `show_done` | `true` draws done issues, `false` leaves them and their arrows off the chart, which keeps a big chart small. The Done table still lists them | `true` |
 | `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
 | `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
 | `styles.ready` | the same, for ready issues | the same as `styles.done` |
