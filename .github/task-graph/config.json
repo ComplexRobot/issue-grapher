@@ -34,5 +34,6 @@
       "shape": "rounded", "border_width": null, "border_style": "dashed", "bold": false, "italic": false
     }
   },
-  "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" }
+  "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" },
+  "page": { "tables": ["in_progress", "ready", "blocked", "done"], "done_collapsed": true, "show_counts": true, "show_note": true, "show_credit": true }
 }

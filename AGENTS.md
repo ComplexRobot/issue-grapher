@@ -1,7 +1,7 @@
 ## Files
 - `.github/workflows/task-graph.yml`: runs `render.py` on every issue event, on `workflow_dispatch`, and on a push to `main` that changes `.github/task-graph/**`.
 - `.github/task-graph/render.py`: Python 3, standard library only. Reads every `task` issue and writes the graph.
-- `.github/task-graph/config.json`: styling and naming. Keys are under Config.
+- `.github/task-graph/config.json`: styling, naming and the page under the graph. Keys are under Config.
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
 
 ## Status rules
@@ -37,7 +37,7 @@ GITHUB_TOKEN=... GITHUB_REPOSITORY=owner/repo python3 .github/task-graph/render.
 ```
 
 ## Config
-A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_numbers`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colors, status word color, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`) and `arrows`. Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
+A missing key, at any level, uses its default. Top-level keys: `theme`, `look`, `layout`, `direction`, `curve`, `font_family`, `font_size`, `show_status`, `show_numbers`, `number_on_own_line`, `title_max`. Groups: `labels`, `discussion`, `styles.<status>` (box colors, status word color, shape, border, bold, italic for `done`, `in_progress`, `ready`, `blocked`, `external`), `arrows` and `page` (which status tables show and in what order, Done folded or open, counts, note, credit). Every key, its allowed values and default are one row of `OPTIONS` in `render.py`, and are listed in the README's Settings section.
 
 An unknown key fails the run, and the error names the key and the allowed keys. A bad value also fails the run, and the error names the key, the value and what is allowed. `arrows.width` must be null while an arrow style is `thick`.
 

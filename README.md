@@ -148,6 +148,22 @@ Labels, category and title can be any text that is not empty.
 | `arrows.style` | `solid`, `dotted`, `thick` | `solid` |
 | `arrows.from_external` | the same, for arrows from outside issues | `dotted` |
 
+| Under the chart | Allowed values | Default |
+|---|---|---|
+| `page.tables` | the status tables to show, in the order listed: `in_progress`, `ready`, `blocked`, `done`, each at most once. Leave a name out to hide its table, or use `[]` to hide them all | `["in_progress", "ready", "blocked", "done"]` |
+| `page.done_collapsed` | `true` folds the Done table away under its title, `false` shows it like the other tables | `true` |
+| `page.show_counts` | `true` shows the number of issues after each table's title, `false` the title only | `true` |
+| `page.show_note` | `true` ends the page with a note that the workflow writes it, `false` leaves the note out | `true` |
+| `page.show_credit` | `true` shows a small line with a link to issue-grapher, `false` leaves it out | `true` |
+
+For example, this hides the Done table and keeps the other three:
+
+```json
+"page": { "tables": ["in_progress", "ready", "blocked"] }
+```
+
+The settings playground leaves these five out, as its preview shows only the chart.
+
 </details>
 
 ## Good to know
