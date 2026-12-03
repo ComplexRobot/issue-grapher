@@ -845,6 +845,14 @@ def append(environ, variable, text):
             file.write(text)
 
 
+def one_line(text):
+    """`text` with each control character and line break shown as its JSON escape (`\\n`,
+    `\\u0085`), so text from the settings cannot start a line the runner reads as a command; a
+    lone surrogate (a path or key from bytes that are not UTF-8) too, so the line can be printed."""
+    return re.sub('[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]',
+                  lambda m: json.dumps(m[0])[1:-1], text)
+
+
 def main(argv=None):
     """Read the settings, fetch, render and write; print a line per stage, then a closing line
     (or the error line), and write the outputs and the run summary when asked."""
@@ -866,7 +874,7 @@ def main(argv=None):
         dry_run = args.dry_run or switch(environ, 'dry-run', False)
         config, sources = load_config(pick(args.config_file, 'TASK_GRAPH_CONFIG_FILE'),
                                       pick(args.config, 'TASK_GRAPH_CONFIG'), environ)
-        print('config: ' + ', '.join(sources))
+        print(one_line('config: ' + ', '.join(sources)))
         api = Api(environ)
         issues = fetch_issues(api, config['labels']['task'])
         print(issue_counts(issues))
@@ -895,12 +903,13 @@ def main(argv=None):
         if summary:
             append(environ, 'GITHUB_STEP_SUMMARY', f'{link}\n\n{chart}\n')
     except Fail as error:
+        message = one_line(str(error))
         if environ.get('GITHUB_ACTIONS') == 'true':  # a run annotation, escaped as GitHub asks
-            text = str(error).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-            print(f'::error title=Task graph::{text}')
-        print(f'error: {error}', file=sys.stderr)
-        if summary:
-            append(environ, 'GITHUB_STEP_SUMMARY', f'error: {error}\n')
+            print(f'::error title=Task graph::{message.replace("%", "%25")}')
+        print(f'error: {message}', file=sys.stderr)
+        if summary:  # a code span, fenced longer than any backtick run, so nothing renders
+            fence = '`' * (max(map(len, re.findall('`+', message)), default=0) + 1)
+            append(environ, 'GITHUB_STEP_SUMMARY', f'error: {fence} {message} {fence}\n')
         return 1
     return 0
 

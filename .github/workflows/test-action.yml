@@ -301,14 +301,15 @@ jobs:
           TASK_GRAPH_CONFIG='{ "direction": "sideways" }' run s6
           TASK_GRAPH_CONFIG_FILE=.github/no-such-config.json run s7
           "$python" - "$RUNNER_TEMP" <<'EOF'
-          import sys
+          import re, sys
           ANNOTATION = '::error title=Task graph::'
           NAMES = {'s6': ['"direction"', '"sideways"', 'config input'],
                    's7': ['.github/no-such-config.json']}
 
           def problems(names, stdout, stderr, code, output, summary):
               """A failed run: exit code 1, no outputs, one annotation on stdout naming `names`,
-              and the same message after `error: ` on stderr and in the summary."""
+              and the same message after `error: ` on stderr, and in the summary as a code span
+              fenced one backtick longer than the message's longest backtick run."""
               found = [] if code == '1\n' else [f'exit code {code.strip()}, not 1']
               if output:
                   found.append(f'outputs were set: {output!r}')
@@ -318,7 +319,8 @@ jobs:
               message = notes[0][len(ANNOTATION):]
               print(f'| {message}')
               found += [f'the error does not name {name}' for name in names if name not in message]
-              if stderr != f'error: {message}\n' or summary != f'error: {message}\n':
+              fence = '`' * (max(map(len, re.findall('`+', message)), default=0) + 1)
+              if stderr != f'error: {message}\n' or summary != f'error: {fence} {message} {fence}\n':
                   found.append('stderr or the summary is not the error line')
               return found
 
@@ -336,6 +338,7 @@ jobs:
                   'exit code 0': (names, dict(code='0\n')),
                   'outputs set': (names, dict(output='result=dry-run\n')),
                   'no error in the summary': (names, dict(summary='')),
+                  'the summary not a code span': (names, dict(summary=real['stderr'])),
               }
               missed = [n for n, (want, change) in broken.items() if not problems(want, **{**real, **change})]
               for name in missed:
