@@ -853,6 +853,15 @@ function paintMsg() {
     !M ? 'No preview: Mermaid did not load.' : S.drawn ? 'The chart matches the settings.' : 'Drawing...';
   $('tgp-ms').textContent = S.ms === null ? '' : 'drawn in ' + Math.round(S.ms) + ' ms';
 }
+// The boxes are links, as on GitHub: each opens its issue in a new tab, so this page and the
+// settings being tried stay open. Mermaid draws them as SVG <a xlink:href>, which honor target
+// and rel; noopener keeps the opened page from reaching this one through window.opener.
+function linksInNewTab(root) {
+  for (const a of root.querySelectorAll('a')) {
+    a.setAttribute('target', '_blank');
+    a.setAttribute('rel', 'noopener noreferrer');
+  }
+}
 async function draw(text) {
   const my = ++seq;
   const id = 'tgp-svg-' + my;
@@ -861,6 +870,7 @@ async function draw(text) {
     const res = await M.render(id, text);
     if (my !== seq) return;
     $('tgp-preview').innerHTML = res.svg;
+    linksInNewTab($('tgp-preview'));
     S.drawn = text; S.drawError = ''; S.ms = performance.now() - t0;
   } catch (e) {
     if (my !== seq) return;
@@ -924,10 +934,6 @@ function wire() {
   $('tgp-copy').addEventListener('click', copyConfig);
   $('tgp-copywf').addEventListener('click', copyWorkflow);
   $('tgp-download').addEventListener('click', downloadConfig);
-  // A click on a box must not navigate (the boxes are links, as on GitHub).
-  $('tgp-preview').addEventListener('click', (e) => {
-    if (e.target.closest && e.target.closest('a')) e.preventDefault();
-  }, true);
 }
 
 if (M) M.initialize({ startOnLoad: false });
