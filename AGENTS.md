@@ -5,11 +5,11 @@
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
 
 ## Status rules
-Only issues labelled `task` are tasks.
+Only issues labeled `task` are tasks.
 | Status | Rule |
 |---|---|
 | Done | Closed for any reason except not planned or duplicate. A closed External blocker keeps its dashed border. Left out of the graph, with its arrows, while `show_done` is false |
-| In progress | Open and labelled `in-progress` |
+| In progress | Open and labeled `in-progress` |
 | Ready | Open, not `in-progress`, and every blocker is closed |
 | Blocked | Open, not `in-progress`, and at least one blocker is open |
 | Hidden | Closed as not planned or duplicate. Dropped with its arrows |
