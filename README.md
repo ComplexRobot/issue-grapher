@@ -123,10 +123,10 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `font_family` | font names split by commas, each word starting with a letter and using only letters and digits, or `null` for the theme's font | `Recursive, Georgia, Arial` |
 | `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
 | `show_numbers` | `true` shows the issue number before its title, `false` the title only | `false` |
-| `show_repo` | `true` starts the box of an issue from another repo with that repo's name, such as `PalworldRandomizer` when its owner is your repo's owner and `octocat/Hello-World` when not, and `false` leaves it out. The number that `show_numbers` adds follows the name on the same line | `true` |
-| `repo_max` | a whole number, 1 or more. A repo name longer than that is cut in the chart, ending in `…`, and the number after it is never cut. The name stays on one line, except while `show_status` is `false`, when it can break at a `-` or `/` | `20` |
+| `show_repo` | `true` starts the box of an issue from another repo with that repo's name, such as `PalworldRandomizer` when its owner is your repo's owner and `octocat/Hello-World` when not, and `false` leaves it out. The name is always on its own first line, above the title | `true` |
+| `repo_max` | a whole number, 1 or more. A repo name longer than that is cut in the chart, ending in `…`, and a number on its line is never cut. The name stays on one line, except while `show_status` is `false`, when it can break at a `-` or `/` | `20` |
 | `repo_color` | the color of the repo name on a box from another repo. It is gray by default, the same gray as the word `external`. Set another color to change only the repo name, or `null` to use the theme's text color. The number that `show_numbers` adds after the name gets the same color. The title and the status word keep their own colors. It does nothing while `show_status` is `false` | ![darkgray](docs/swatches/darkgray.svg) darkgray |
-| `number_on_own_line` | `true` puts the title on a line under the number or repo name. It does nothing while a box shows neither | `false` |
+| `number_on_own_line` | `true` puts the title on a line under the number. In a box from another repo, the number then joins the repo name on its line, such as `PalworldRandomizer#6`. `false` puts the number before the title, on the title's line. It does nothing while `show_numbers` is `false` | `false` |
 | `title_max` | a whole number, 1 or more. Longer titles are cut to that length in the chart, ending in `…` | `25` |
 | `labels.task` | the label that marks a task | `task` |
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |

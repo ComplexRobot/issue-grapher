@@ -390,7 +390,8 @@ function tgpMakeGenerator(SPEC) {
       const word = item.state === 'CLOSED' ? 'done' : st;
       let label = escape(shorten(item.title, config.title_max));
       // Another repo's name with show_repo (no owner when it is this repo's owner), cut to
-      // repo_max, then `#n` with show_numbers.
+      // repo_max, on its own first line; `#n` with show_numbers joins it there when
+      // number_on_own_line, else goes before the title.
       let name = '';
       if (nodeKey(item, repo)[0] && config.show_repo) {
         const cut = item.repo.indexOf('/');
@@ -398,12 +399,12 @@ function tgpMakeGenerator(SPEC) {
         const same = owner.toLowerCase() === repo.split('/')[0].toLowerCase();
         name = escape(shorten(same ? (cut < 0 ? '' : item.repo.slice(cut + 1)) : item.repo, config.repo_max));
       }
-      const num = config.show_numbers ? '#' + item.number : '';
-      if (name || num) {
-        let head = name + (markdown ? escape(num) : num);
-        if (markdown && name) head = '*' + head + '*';  // the REPO_CSS hook
-        label = head + (config.number_on_own_line ? '\n' : ' ') + label;
-      }
+      let num = config.show_numbers ? '#' + item.number : '';
+      num = markdown ? escape(num) : num;
+      const ownLine = config.number_on_own_line;
+      if (name && ownLine) [name, num] = [name + num, ''];
+      if (num) label = num + (ownLine ? '\n' : ' ') + label;
+      if (name) label = (markdown ? '*' + name + '*' : name) + '\n' + label;  // the REPO_CSS hook
       if (markdown) label = '`' + (label || '#32;') + '\n**' + word.split('_').join('-') + '**`';
       label = label || ' ';
       const shape = SPEC.shapes[styles[st].shape];

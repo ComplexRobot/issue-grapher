@@ -52,10 +52,10 @@ FONT_RE = re.compile(r'[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za
 # and for the label to keep its box's text colour (the theme's, or the status's `text`).
 LINK_CSS = ('a, a * {text-decoration: none !important} '
             '.nodeLabel, .nodeLabel * {color: inherit !important}')
-# Sent while a box shows another repo's name in a Markdown label, where that name and its number
-# are in italics (`<em>`, which no escaped title can make): keep them on one line, upright unless
-# the box's own `italic` style makes the whole label italic. A set `repo_color` adds its colour,
-# `!important` to beat LINK_CSS.
+# Sent while a box shows another repo's name in a Markdown label, where that name (and its number
+# with number_on_own_line) is in italics (`<em>`, which no escaped title can make): keep it on one
+# line, upright unless the box's own `italic` style makes the whole label italic. A set
+# `repo_color` adds its colour, `!important` to beat LINK_CSS.
 REPO_CSS = '.nodeLabel em {font-style: inherit; white-space: nowrap}'
 
 
@@ -489,19 +489,23 @@ def diagram_text(nodes, edges, repo, config):
         word = 'done' if item['state'] == 'CLOSED' else status
         label = escape(shorten(item['title'], config['title_max']))
         # Another repo's name with show_repo (no owner when it is this repo's owner), cut to
-        # repo_max, then `#n` with show_numbers.
+        # repo_max, on its own first line; `#n` with show_numbers joins it there when
+        # number_on_own_line, else goes before the title. Real line breaks: `<br/>` makes
+        # Mermaid decode the escapes first.
         name = ''
         if key[0] and config['show_repo']:
             owner, _, short = item['repo'].partition('/')
             same = owner.lower() == repo.partition('/')[0].lower()
             name = escape(shorten(short if same else item['repo'], config['repo_max']))
         number = f'#{item["number"]}' if config['show_numbers'] else ''
-        if name or number:
-            # A real line break: `<br/>` makes Mermaid decode the escapes first.
-            number = name + (escape(number) if markdown else number)
-            if markdown and name:
-                number = f'*{number}*'  # the REPO_CSS hook
-            label = number + ('\n' if config['number_on_own_line'] else ' ') + label
+        number = escape(number) if markdown else number
+        own_line = config['number_on_own_line']
+        if name and own_line:
+            name, number = name + number, ''
+        if number:
+            label = number + ('\n' if own_line else ' ') + label
+        if name:
+            label = (f'*{name}*' if markdown else name) + '\n' + label  # the REPO_CSS hook
         if markdown:
             # A Markdown string (in backticks) with the status word in bold on the last line.
             label = f'`{label or "#32;"}\n**{word.replace("_", "-")}**`'
