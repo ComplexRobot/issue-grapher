@@ -111,6 +111,9 @@ OPTIONS = (
     ('labels.in_progress', 'in-progress', TEXT, None),
     ('discussion.category', 'Announcements', TEXT, None),
     ('discussion.title', 'Live dependency graph', TEXT, None),
+    ('discussion.history', False, (False, True), None),
+    ('discussion.history_max', 50, or_null(number(1)), None),
+    ('discussion.history_notice', True, (False, True), None),
     ('styles.*.fill', None, or_null(COLOUR), 'css fill:{}'),
     ('styles.*.border', 'lightslategray', or_null(COLOUR), 'css stroke:{}'),
     ('styles.*.text', None, or_null(COLOUR), 'css color:{}'),
@@ -221,6 +224,45 @@ mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) 
                            title: $title, body: $body}) {
     discussion { number }
   }
+}
+'''
+# With discussion.history on: the new discussion's id too, for its first comment.
+CREATE_WITH_ID = CREATE_MUTATION.replace('{ number }', '{ id number }')
+COMMENT_MUTATION = '''
+mutation($discussionId: ID!, $body: String!) {
+  addDiscussionComment(input: {discussionId: $discussionId, body: $body}) {
+    comment { id url }
+  }
+}
+'''
+# Each discussion.history comment starts with HISTORY_MARKER, then HISTORY_LINE; the comment's
+# own time dates it. Over discussion.history_max the older ones are deleted, but with
+# discussion.history_notice the oldest of them becomes the one notice instead (the NOTICE_MARKER
+# line, then NOTICE). Comments without a marker are never touched.
+HISTORY_MARKER = '<!-- task-graph:history -->'
+HISTORY_LINE = 'The graph at this point:'
+NOTICE_MARKER = '<!-- task-graph:history-notice -->'
+NOTICE = 'Older graph snapshots are deleted automatically. Only the newest {} kept, to keep this page short.'
+COMMENTS_QUERY = '''
+query($id: ID!, $after: String) {
+  node(id: $id) {
+    ... on Discussion {
+      comments(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id body createdAt deletedAt }
+      }
+    }
+  }
+}
+'''
+DELETE_COMMENT_MUTATION = '''
+mutation($id: ID!) {
+  deleteDiscussionComment(input: {id: $id}) { clientMutationId }
+}
+'''
+EDIT_COMMENT_MUTATION = '''
+mutation($commentId: ID!, $body: String!) {
+  updateDiscussionComment(input: {commentId: $commentId, body: $body}) { clientMutationId }
 }
 '''
 FILE_QUERY = '''
@@ -812,8 +854,9 @@ def issue_record(api, node, repo):
                           if (b.get('repository') or {}).get('nameWithOwner')]}
 
 
-def write_discussion(api, discussion, body):
-    """Create or update the graph discussion; return (created, updated or unchanged, its number)."""
+def write_discussion(api, discussion, body, log=None):
+    """Create or update the graph discussion; return (created, updated or unchanged, its number).
+    With `log` (a dict), a run that creates or updates it puts its node id in log['id']."""
     repository = api.repository('categories query', CATEGORIES_QUERY)
     category = discussion['category']
     if not repository.get('hasDiscussionsEnabled'):
@@ -825,15 +868,68 @@ def write_discussion(api, discussion, body):
         raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
     found = find_discussion(api, ids[0])
     if found is None:
-        data = api.query('createDiscussion', CREATE_MUTATION, write=True,
-                         repositoryId=repository['id'], categoryId=ids[0],
+        data = api.query('createDiscussion', CREATE_MUTATION if log is None else CREATE_WITH_ID,
+                         write=True, repositoryId=repository['id'], categoryId=ids[0],
                          title=discussion['title'], body=body)
-        return 'created', data['createDiscussion']['discussion']['number']
-    if same_body(found.get('body') or '', body) and found.get('title') == discussion['title']:
+        found = data['createDiscussion']['discussion']
+        result, number = 'created', found['number']
+    elif same_body(found.get('body') or '', body) and found.get('title') == discussion['title']:
         return 'unchanged', found['number']
-    data = api.query('updateDiscussion', UPDATE_MUTATION, write=True, discussionId=found['id'],
-                     title=discussion['title'], body=body)
-    return 'updated', data['updateDiscussion']['discussion']['number']
+    else:
+        data = api.query('updateDiscussion', UPDATE_MUTATION, write=True,
+                         discussionId=found['id'], title=discussion['title'], body=body)
+        result, number = 'updated', data['updateDiscussion']['discussion']['number']
+    if log is not None:
+        log['id'] = found['id']
+    return result, number
+
+
+def add_comment(api, discussion_id, body):
+    """Add `body` as a top-level comment under the discussion; return the comment (id, url)."""
+    data = api.query('addDiscussionComment', COMMENT_MUTATION, write=True,
+                     discussionId=discussion_id, body=body)
+    comment = (data.get('addDiscussionComment') or {}).get('comment') or {}
+    if not all(isinstance(comment.get(k), str) and re.fullmatch(r'\S+', comment[k])
+               for k in ('id', 'url')):
+        raise Fail('addDiscussionComment: GitHub GraphQL returned no comment')
+    return comment
+
+
+def trim_history(api, discussion_id, new_id, keep, show_notice):
+    """Keep the newest `keep` history comments, counting the new one `new_id`; return (how many
+    older ones went, whether a notice was deleted). With `show_notice` the oldest of those becomes
+    the notice when there is none, and an existing notice is edited only when its text is out of
+    date; without it, an existing notice is deleted. The rest are deleted oldest first."""
+    comments, after = [], None
+    while True:
+        data = api.query('comments query', COMMENTS_QUERY, id=discussion_id, after=after)
+        connection = (data.get('node') or {}).get('comments')
+        if connection is None:
+            raise Fail('comments query: GitHub GraphQL returned no discussion comments')
+        comments += [c for c in nodes_of(connection) if not c.get('deletedAt')]
+        after = next_cursor(connection)
+        if after is None:
+            break
+    order = sorted(range(len(comments)), key=lambda i: (comments[i].get('createdAt') or '', i))
+    comments = [comments[i] for i in order]
+    log = [c for c in comments if (c.get('body') or '').startswith(HISTORY_MARKER)
+           and c.get('id') != new_id]
+    due = log[:max(0, len(log) - (keep - 1))]  # the new comment is one of the `keep`
+    notices = [c for c in comments if (c.get('body') or '').startswith(NOTICE_MARKER)]
+    notice = NOTICE_MARKER + '\n' + NOTICE.format('one is' if keep == 1 else f'{keep} are')
+    if show_notice and due and not notices:  # the oldest becomes the notice, atop the log
+        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
+                  commentId=due[0]['id'], body=notice)
+    for comment in due[1 if show_notice and not notices else 0:]:
+        api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
+                  id=comment['id'])
+    if notices and not show_notice:
+        api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
+                  id=notices[0]['id'])
+    elif notices and due and not same_body(notices[0].get('body') or '', notice):
+        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
+                  commentId=notices[0]['id'], body=notice)
+    return len(due), bool(notices) and not show_notice
 
 
 def find_discussion(api, category_id):
@@ -924,24 +1020,41 @@ def main(argv=None):
         body = render(issues, config, counts)
         print(f'graph: {count(counts["boxes"], "box", "boxes")}, '
               f'{count(counts["arrows"], "arrow")}')
+        # The summary shows the graph as the discussion does, or the line standing in for it;
+        # a discussion.history comment holds the same.
+        chart = re.search(r'^```mermaid\n.*?^```$', body, re.S | re.M)
+        chart = chart[0] if chart else body.split('\n')[1]
+        log = {} if config['discussion']['history'] else None
         if dry_run:
             print(body)
+            if log is not None:  # no discussion is read, so whether one would be added is unknown
+                print('history: on, a comment is added when the graph changes')
             done = link = 'Done. Dry run, nothing written.'
             outputs = {'result': 'dry-run', 'changed': 'false', 'discussion-number': '',
                        'discussion-url': ''}
         else:
-            result, number = write_discussion(api, config['discussion'], body)
+            result, number = write_discussion(api, config['discussion'], body, log)
             print(f'discussion: {result} #{number}')
+            if log is not None and 'id' in log:  # after the post, never a graph the post lacks
+                comment = add_comment(api, log['id'],
+                                      f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
+                log['url'], keep = comment['url'], config['discussion']['history_max']
+                print(one_line('history: added ' + log['url']))
+                gone, unnoted = (0, False) if keep is None else trim_history(
+                    api, log['id'], comment['id'], keep, config['discussion']['history_notice'])
+                if gone:
+                    print(f'history: deleted {count(gone, "older comment")}, {keep} kept')
+                elif unnoted:
+                    print('history: removed the cleanup note')
             server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
             url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
             done, link = f'Done. Task graph: {url}', f'Done. Task graph: [{url}]({url})'
             outputs = {'result': result, 'changed': str(result != 'unchanged').lower(),
                        'discussion-number': str(number), 'discussion-url': url}
+        if log is not None:  # only with discussion.history on: without it, outputs as before
+            outputs['history-url'] = log.get('url') or ''
         print(done)
         append(environ, 'GITHUB_OUTPUT', ''.join(f'{k}={v}\n' for k, v in outputs.items()))
-        # The summary shows the graph as the discussion does, or the line standing in for it.
-        chart = re.search(r'^```mermaid\n.*?^```$', body, re.S | re.M)
-        chart = chart[0] if chart else body.split('\n')[1]
         if summary:
             append(environ, 'GITHUB_STEP_SUMMARY', f'{link}\n\n{chart}\n')
     except Fail as error:

@@ -173,6 +173,7 @@ Give the action's step an `id`, such as `graph`. A later step can then read `${{
 | `changed` | `true` if the discussion was created or updated, `false` if it was unchanged | `false` |
 | `discussion-number` | the discussion's number | empty |
 | `discussion-url` | the link to the discussion | empty |
+| `history-url` | the link to the comment that `discussion.history` added, or empty | empty |
 
 ### What a run prints
 
@@ -262,6 +263,9 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`.
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
+| `discussion.history` | `true` adds a comment with the graph each time it changes, as a dated log, `false` adds none | `false` |
+| `discussion.history_max` | a whole number, 1 or more. Keeps only this many log comments and deletes older ones. `null` keeps all | `50` |
+| `discussion.history_notice` | `true` leaves a short note at the top of the log saying older comments are deleted, `false` leaves none | `true` |
 
 Viewers see the first font in the list that their browser has. Labels, category and title can be any text that is not empty.
 
@@ -297,6 +301,14 @@ For example, this hides the Done table and keeps the other three:
 The settings playground leaves out the `page` settings.
 
 </details>
+
+### Keep a log of changes
+
+With `{"discussion": {"history": true}}` in your settings, each workflow run that changes the chart adds a dated comment with the new chart under the discussion.
+
+Only the newest 50 log comments stay. Set `discussion.history_max` to another number, or `null` to keep all. The oldest becomes a short note that explains the cleanup, or is deleted too if `discussion.history_notice` is `false`.
+
+The action deletes only its own log comments, never people's comments or the post with the chart.
 
 ## Good to know
 

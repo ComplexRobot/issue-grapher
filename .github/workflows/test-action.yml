@@ -4,7 +4,7 @@ name: Test the action
 # and no secret is used. A case that must fail runs with continue-on-error, and the next step
 # fails the job unless it did, so the run is green exactly when every case behaves as expected.
 #
-# The action shows a later step only its four outputs. To check what it prints, the summary it
+# The action shows a later step only its five outputs. To check what it prints, the summary it
 # fills and the body it draws, some steps also run render.py directly with the environment the
 # action gives it, pointing GITHUB_OUTPUT and GITHUB_STEP_SUMMARY at files of their own. Such a
 # run keeps its exit code instead of failing the step. Every check first passes on the real
@@ -42,19 +42,21 @@ jobs:
         uses: ./
         with:
           dry-run: true
-      - name: S8 the four outputs match the dry-run column
+      - name: S8 the five outputs match the dry-run column
         env:
           RESULT: ${{ steps.s1.outputs.result }}
           CHANGED: ${{ steps.s1.outputs.changed }}
           NUMBER: ${{ steps.s1.outputs.discussion-number }}
           URL: ${{ steps.s1.outputs.discussion-url }}
+          HISTORY: ${{ steps.s1.outputs.history-url }}
         run: |
-          printf 'result=%s changed=%s discussion-number=%s discussion-url=%s\n' \
-            "$RESULT" "$CHANGED" "$NUMBER" "$URL"
+          printf 'result=%s changed=%s discussion-number=%s discussion-url=%s history-url=%s\n' \
+            "$RESULT" "$CHANGED" "$NUMBER" "$URL" "$HISTORY"
           [ "$RESULT" = dry-run ] || { echo "::error title=S8::result is '$RESULT', not dry-run"; exit 1; }
           [ "$CHANGED" = false ] || { echo "::error title=S8::changed is '$CHANGED', not false"; exit 1; }
           [ -z "$NUMBER" ] || { echo "::error title=S8::discussion-number is '$NUMBER', not empty"; exit 1; }
           [ -z "$URL" ] || { echo "::error title=S8::discussion-url is '$URL', not empty"; exit 1; }
+          [ -z "$HISTORY" ] || { echo "::error title=S8::history-url is '$HISTORY', not empty"; exit 1; }
       - name: S1 run the script directly, keeping what it prints
         env:
           GITHUB_TOKEN: ${{ github.token }}

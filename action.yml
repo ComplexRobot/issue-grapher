@@ -55,6 +55,11 @@ outputs:
   discussion-url:
     description: The web address of the discussion. Empty on a dry run.
     value: ${{ steps.render.outputs.discussion-url }}
+  history-url:
+    description: >-
+      The web address of the comment added by the discussion.history setting. Empty when no
+      comment was added.
+    value: ${{ steps.render.outputs.history-url }}
 
 runs:
   using: composite

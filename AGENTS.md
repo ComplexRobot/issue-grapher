@@ -1,5 +1,5 @@
 ## Files
-- `action.yml`: composite action. Inputs `token`, `read-token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. Outputs `result`, `changed`, `discussion-number`, `discussion-url`.
+- `action.yml`: composite action. Inputs `token`, `read-token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. Outputs `result`, `changed`, `discussion-number`, `discussion-url`, and `history-url` only while `discussion.history` is on.
 - `render.py`: one file, Python 3, standard library only. Reads every `task` issue, writes the graph, the outputs and the run summary.
 - `.github/workflows/task-graph.yml`: this repo's graph. Checks out and runs `uses: ./` with no config on the issue events that can change the graph (opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled), on `workflow_dispatch`, and on a push to the default branch that changes `render.py`, `action.yml` or the workflow. `test-action.yml` beside it tests the action, dry runs only.
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
@@ -16,7 +16,7 @@ Only issues labeled `task` are tasks.
 | External | An open blocker without the `task` label, or in another repository. Drawn with a dashed border by default |
 
 ## Output
-The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it.
+The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it. With `discussion.history` on, a run that creates or updates it then adds a comment holding the body's Mermaid block, or the line standing in for it, then deletes such comments past the newest `discussion.history_max` (null keeps all), turning the oldest into one note while `discussion.history_notice` is on.
 
 ## Mark status
 Replace `N` and `BLOCKER_DB_ID`. gh fills in `{owner}/{repo}` from the checkout. In link commands `N` is the blocked issue. GraphQL `addBlockedBy` and `removeBlockedBy` do the same with `issueId` and `blockingIssueId` node ids.
