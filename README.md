@@ -195,6 +195,8 @@ A dry run prints the text it would write and ends with `Done. Dry run, nothing w
 
 It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. It needs Python 3.6 or newer. It is tested on Python 3.6 to 3.16.
 
+It needs bash on the runner. GitHub's own runners have it. In a job container, install bash and Python first, for example `apk add bash python3` on Alpine.
+
 Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the action cannot write.
 
 <details><summary>Stay on one exact version</summary>
