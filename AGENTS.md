@@ -16,7 +16,7 @@ Only issues labeled `task` are tasks.
 | External | An open blocker without the `task` label, or in another repository. Drawn with a dashed border by default |
 
 ## Output
-The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it. With `discussion.history` on, a run that creates or updates it then adds a comment holding the body's Mermaid block, or the line standing in for it, then deletes such comments past the newest `discussion.history_max` (null keeps all), turning the oldest into one note while `discussion.history_notice` is on.
+The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it. With `discussion.history` on, a run that creates or updates it then adds a comment holding the body's Mermaid block, or the line standing in for it, then deletes such comments written by the `token` account past the newest `discussion.history_max` (null keeps all), turning the oldest into one note while `discussion.history_notice` is on.
 
 ## Mark status
 Replace `N` and `BLOCKER_DB_ID`. gh fills in `{owner}/{repo}` from the checkout. In link commands `N` is the blocked issue. GraphQL `addBlockedBy` and `removeBlockedBy` do the same with `issueId` and `blockingIssueId` node ids.
@@ -42,4 +42,4 @@ This repo has no config file. Defaults are the `OPTIONS` table in `render.py`. S
 An unknown key or a bad value fails the run. The error names the key, the value, what is allowed and the source: the file path, or `config input`. `arrows.width` must be null while an arrow style is `thick`.
 
 ## Permissions
-The action takes the write token, Discussions read and write, as its `token` input, and reads with `read-token`, default `github.token`. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs need no `token`.
+The action takes the write token, Discussions read and write, as its `token` input, and reads with `read-token`, default `github.token`, except the log comments, which it lists with `token`. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs need no `token`.

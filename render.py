@@ -240,7 +240,8 @@ mutation($discussionId: ID!, $body: String!) {
 # Each discussion.history comment starts with HISTORY_MARKER, then HISTORY_LINE; the comment's
 # own time dates it. Over discussion.history_max the older ones are deleted, but with
 # discussion.history_notice the oldest of them becomes the one notice instead (the NOTICE_MARKER
-# line, then NOTICE). Comments without a marker are never touched.
+# line, then NOTICE). Only comments with a marker at the very start that the write token's
+# account wrote (viewerDidAuthor) count or are touched, so the list is read with that token.
 HISTORY_MARKER = '<!-- task-graph:history -->'
 HISTORY_LINE = 'The graph at this point:'
 NOTICE_MARKER = '<!-- task-graph:history-notice -->'
@@ -251,7 +252,7 @@ query($id: ID!, $after: String) {
     ... on Discussion {
       comments(first: 100, after: $after) {
         pageInfo { hasNextPage endCursor }
-        nodes { id body createdAt deletedAt }
+        nodes { id body createdAt deletedAt viewerDidAuthor }
       }
     }
   }
@@ -910,17 +911,21 @@ def add_comment(api, discussion_id, body):
 
 
 def trim_history(api, discussion_id, new_id, keep, show_notice):
-    """Keep the newest `keep` history comments, counting the new one `new_id`; return (how many
-    older ones went, whether a notice was deleted). With `show_notice` the oldest of those becomes
-    the notice when there is none, and an existing notice is edited only when its text is out of
-    date; without it, an existing notice is deleted. The rest are deleted oldest first."""
+    """Keep the newest `keep` own history comments, counting the new one `new_id`; return (how
+    many older ones were deleted, whether the oldest became the notice, how many notices were
+    deleted, whether the notice was updated). With `show_notice` and a limit, the oldest due one
+    becomes the notice when there is none, the oldest notice is updated when its text is out of
+    date and any other is deleted; otherwise every notice is deleted. Own means written by the
+    write token's account, so the list is read with that token."""
     comments, after = [], None
     while True:
-        data = api.query('comments query', COMMENTS_QUERY, id=discussion_id, after=after)
+        data = api.query('comments query', COMMENTS_QUERY, write=True, id=discussion_id,
+                         after=after)
         connection = (data.get('node') or {}).get('comments')
         if connection is None:
             raise Fail('comments query: GitHub GraphQL returned no discussion comments')
-        comments += [c for c in nodes_of(connection) if not c.get('deletedAt')]
+        comments += [c for c in nodes_of(connection)
+                     if not c.get('deletedAt') and c.get('viewerDidAuthor') is True]
         after = next_cursor(connection)
         if after is None:
             break
@@ -928,22 +933,23 @@ def trim_history(api, discussion_id, new_id, keep, show_notice):
     comments = [comments[i] for i in order]
     log = [c for c in comments if (c.get('body') or '').startswith(HISTORY_MARKER)
            and c.get('id') != new_id]
-    due = log[:max(0, len(log) - (keep - 1))]  # the new comment is one of the `keep`
+    due = [] if keep is None else log[:max(0, len(log) - (keep - 1))]  # the new one is kept
     notices = [c for c in comments if (c.get('body') or '').startswith(NOTICE_MARKER)]
-    notice = NOTICE_MARKER + '\n' + NOTICE.format('one is' if keep == 1 else f'{keep} are')
-    if show_notice and due and not notices:  # the oldest becomes the notice, atop the log
+    wanted = show_notice and keep is not None  # with no limit nothing is deleted: no notice
+    edit = wanted and bool(due) and not notices  # the oldest becomes the notice, atop the log
+    notice = wanted and NOTICE_MARKER + '\n' + NOTICE.format(
+        'one is' if keep == 1 else f'{keep} are')
+    if edit:
         api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
                   commentId=due[0]['id'], body=notice)
-    for comment in due[1 if show_notice and not notices else 0:]:
+    for comment in due[1 if edit else 0:] + notices[1 if wanted else 0:]:
         api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
                   id=comment['id'])
-    if notices and not show_notice:
-        api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
-                  id=notices[0]['id'])
-    elif notices and due and not same_body(notices[0].get('body') or '', notice):
+    update = wanted and bool(notices) and not same_body(notices[0].get('body') or '', notice)
+    if update:
         api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
                   commentId=notices[0]['id'], body=notice)
-    return len(due), bool(notices) and not show_notice
+    return len(due) - edit, edit, len(notices) - (1 if wanted and notices else 0), update
 
 
 def find_discussion(api, category_id):
@@ -1058,12 +1064,20 @@ def main(argv=None):
                                       f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
                 log['url'], keep = comment['url'], config['discussion']['history_max']
                 print(one_line('history: added ' + log['url']))
-                gone, unnoted = (0, False) if keep is None else trim_history(
-                    api, log['id'], comment['id'], keep, config['discussion']['history_notice'])
+                show_notice = config['discussion']['history_notice']
+                gone, edited, unnoted, updated = trim_history(api, log['id'], comment['id'],
+                                                              keep, show_notice)
                 if gone:
                     print(f'history: deleted {count(gone, "older comment")}, {keep} kept')
-                elif unnoted:
-                    print('history: removed the cleanup note')
+                notes = ['turned the oldest comment into the cleanup note'] * edited
+                if unnoted:  # a second notice while one is wanted, else every notice
+                    notes.append(f'removed {count(unnoted, "extra cleanup note")}'
+                                 if show_notice and keep is not None else
+                                 'removed the cleanup note' if unnoted == 1 else
+                                 f'removed {unnoted} cleanup notes')
+                notes += ['updated the cleanup note'] * updated
+                if notes:
+                    print('history: ' + ', '.join(notes))
             server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
             url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
             done, link = f'Done. Task graph: {url}', f'Done. Task graph: [{url}]({url})'

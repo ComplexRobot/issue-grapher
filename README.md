@@ -304,7 +304,7 @@ With `{"discussion": {"history": true}}` in your settings, each workflow run tha
 
 Only the newest 50 log comments stay. Set `discussion.history_max` to another number, or `null` to keep all. The oldest becomes a short note that explains the cleanup, or is deleted too if `discussion.history_notice` is `false`.
 
-The action deletes only its own log comments, never people's comments or the post with the chart.
+The action deletes and edits only log comments that its own `token` account wrote, never other comments or the post with the chart. If you later change `token` to another account, the log comments of the old one are no longer cleaned up. If adding the log comment fails after the chart was updated, that entry is missing from the log.
 
 ## Good to know
 
