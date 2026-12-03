@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>issue-grapher settings playground</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--page:#ffffff;--foreground:#1f2328;--muted-foreground:#59636e;--accent:#0969da;--border:#d1d9e0;--card:#f6f8fa;--field:#ffffff}
+@media (prefers-color-scheme:dark){:root{--page:#0d1117;--foreground:#f0f6fc;--muted-foreground:#9198a1;--accent:#4493f8;--border:#3d444d;--card:#151b23;--field:#0d1117}}
+html{background:var(--page)}
+body{margin:0;background:var(--page);color:var(--foreground);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--accent)}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+.tgp{max-width:1280px;margin:0 auto;padding:20px 16px 40px;font-size:13px;line-height:1.4}
+.tgp *{box-sizing:border-box}
+.tgp, .tgp *{scrollbar-color:color-mix(in srgb, var(--foreground) 25%, transparent) transparent;scrollbar-width:thin}
+.tgp-head h1{font-size:22px;margin:0 0 6px;font-weight:600}
+.tgp-intro{font-size:14px;margin:0 0 4px;max-width:70em}
+.tgp-note{color:var(--muted-foreground);font-size:12.5px;margin:6px 0 14px}
+.tgp-load{border:1px solid var(--foreground);border-radius:6px;padding:6px 10px;margin:0 0 12px;font-weight:600}
+.tgp-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.tgp-panel{order:2;border:1px solid var(--border);border-radius:8px;background:var(--card);max-height:75vh;overflow:auto}
+.tgp-view{order:1;min-width:0}
+@media (min-width:780px){
+  .tgp-grid{grid-template-columns:minmax(300px,390px) minmax(0,1fr)}
+  .tgp-panel{order:1;position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px)}
+  .tgp-view{order:2;position:sticky;top:12px;align-self:start}
+}
+.tgp-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--card);z-index:2}
+.tgp-bar .grow{flex:1;font-weight:600}
+.tgp button{font:inherit;color:var(--foreground);background:var(--field);border:1px solid var(--border);border-radius:6px;padding:3px 9px;cursor:pointer}
+.tgp button:hover:not(:disabled){border-color:var(--accent)}
+.tgp button:disabled{opacity:.45;cursor:default}
+.tgp button.on{border-color:var(--accent);color:var(--accent)}
+.tgp details.sec{border-bottom:1px solid var(--border)}
+.tgp details.sec>summary{cursor:pointer;padding:7px 10px;font-weight:600;list-style:none;display:flex;gap:8px;align-items:center}
+.tgp details.sec>summary::-webkit-details-marker{display:none}
+.tgp details.sec>summary::before{content:'\25B8';color:var(--muted-foreground);font-size:11px}
+.tgp details.sec[open]>summary::before{content:'\25BE'}
+.tgp .cnt{font-weight:400;font-size:11px;color:var(--accent)}
+.tgp .row{padding:5px 10px 7px 12px;border-left:3px solid transparent}
+.tgp .row.changed{border-left-color:var(--accent);background:color-mix(in srgb, var(--foreground) 6%, transparent)}
+.tgp .lab{display:flex;gap:6px;align-items:center;margin-bottom:3px}
+.tgp .lab .k{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.tgp .lab .v{font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted-foreground);margin-left:auto;max-width:48%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tgp .row.changed .lab .v{color:var(--accent)}
+.tgp .rst{padding:0 6px;font-size:11px;line-height:16px}
+.tgp .ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tgp select,.tgp input[type=text],.tgp input[type=number]{font:inherit;color:var(--foreground);background:var(--field);border:1px solid var(--border);border-radius:5px;padding:3px 6px;min-width:0}
+.tgp select option,.tgp select optgroup{background-color:var(--field);color:var(--foreground)}
+.tgp select{flex:1}
+.tgp input[type=text]{flex:1}
+.tgp select.names{flex:1 1 150px}
+.tgp input.hexv{flex:1 1 100px;width:100px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.tgp input[type=number]{width:80px}
+.tgp input[type=color]{width:34px;height:26px;padding:1px 2px;border:1px solid var(--border);border-radius:5px;background:var(--field);cursor:pointer;flex:none}
+.tgp input.invalid{border-color:var(--foreground);border-style:dashed}
+.tgp label.chk{display:inline-flex;gap:5px;align-items:center;color:var(--muted-foreground);font-size:12px;cursor:pointer}
+.tgp .sw{width:18px;height:18px;border-radius:4px;border:1px solid var(--border);flex:none}
+.tgp .sw.unknown{background:repeating-linear-gradient(45deg, color-mix(in srgb, var(--foreground) 30%, transparent) 0 3px, transparent 3px 6px)}
+.tgp .err{font-size:11.5px;margin-top:3px;font-weight:600}
+.tgp .hint{font-size:11.5px;color:var(--muted-foreground);margin-top:2px}
+.tgp-stage{border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.tgp-stagebar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--border);background:var(--card)}
+.tgp-stagebar .grow{flex:1}
+.tgp-stagebar .ms{font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted-foreground)}
+.mermaid.tgp-preview{padding:12px;max-height:62vh;overflow:auto;min-height:120px}
+.tgp-preview.fit svg{max-width:100%!important;height:auto}
+.mermaid a, .mermaid a .nodeLabel {color: var(--fgColor-accent)!important}
+.tgp-msg{padding:6px 2px;font-size:12px;min-height:26px}
+.tgp-msg.bad{font-weight:600}
+.tgp-msg.bad::before{content:'\26A0  '}
+.tgp-msg.ok{color:var(--muted-foreground)}
+.tgp-out{margin-top:4px;display:flex;flex-direction:column;gap:6px}
+.tgp-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tgp-actions .said{font-size:12px;color:var(--muted-foreground)}
+.tgp-out details{border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.tgp-out summary{cursor:pointer;padding:6px 10px;font-weight:600}
+.tgp-out pre{margin:0;padding:8px 10px;max-height:260px;overflow:auto;font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border-top:1px solid var(--border);white-space:pre}
+.tgp ul.diff{margin:0;padding:8px 10px 8px 26px;border-top:1px solid var(--border);font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:220px;overflow:auto}
+.tgp ul.diff .was{color:var(--muted-foreground);text-decoration:line-through}
+</style></head>
+<body>
+<main class="tgp" id="tgp">
+  <div class="tgp-head"><h1>issue-grapher settings playground</h1></div>
+  <p class="tgp-intro"><a href="https://github.com/ComplexRobot/issue-grapher">issue-grapher</a> draws a repo's task issues as a dependency chart; this page shows what each setting does, on nine sample issues.</p>
+  <p class="tgp-intro">When the chart looks right, copy or download the settings below and save them as <code>.github/task-graph/config.json</code> in your repo.</p>
+  <p class="tgp-note">The preview uses Mermaid 12.3.0 and the fonts on this device; GitHub's own renderer can differ slightly.</p>
+  <p class="tgp-load" id="tgp-load" hidden>The chart library (Mermaid) could not be loaded from cdn.jsdelivr.net, so there is no preview. The settings, config.json and Mermaid source still work.</p>
+  <div class="tgp-grid">
+    <section class="tgp-view" id="tgp-view">
+      <div class="tgp-stage">
+        <div class="tgp-stagebar">
+          <button type="button" id="tgp-dark">GitHub dark page</button>
+          <button type="button" id="tgp-light">GitHub light page</button>
+          <label class="chk"><input type="checkbox" id="tgp-fit"> fit width</label>
+          <span class="grow"></span><span class="ms" id="tgp-ms"></span>
+        </div>
+        <div class="mermaid tgp-preview" id="tgp-preview"></div>
+      </div>
+      <div class="tgp-msg" id="tgp-msg" role="status"></div>
+      <div class="tgp-out">
+        <div class="tgp-actions">
+          <button type="button" id="tgp-copy">Copy config.json</button>
+          <button type="button" id="tgp-download">Download config.json</button>
+          <span class="said" id="tgp-said" role="status"></span>
+        </div>
+        <details id="tgp-diffbox"><summary>Changed settings (<span id="tgp-ndiff">0</span>)</summary><ul class="diff" id="tgp-diff"></ul></details>
+        <details id="tgp-cfgbox"><summary>config.json</summary><pre id="tgp-cfg"></pre></details>
+        <details id="tgp-srcbox"><summary>Mermaid source</summary><pre id="tgp-src"></pre></details>
+      </div>
+    </section>
+    <section class="tgp-panel" id="tgp-panel" aria-label="Settings">
+      <div class="tgp-bar"><span class="grow">Settings <span class="cnt" id="tgp-nchg"></span></span><button type="button" id="tgp-resetall">Reset all</button></div>
+      <div id="tgp-sections"></div>
+    </section>
+  </div>
+</main>
+<script type="application/json" id="tgp-spec">{"statuses": ["done", "in_progress", "ready", "blocked", "external"], "shapes": {"rectangle": "[]", "rounded": "()", "pill": "([])", "hexagon": "{{}}", "slanted": "[//]", "cylinder": "[()]", "framed": "[[]]"}, "arrows": {"solid": "-->", "dotted": "-.->", "thick": "==>"}, "linkCss": "a, a * {text-decoration: none !important} .nodeLabel, .nodeLabel * {color: inherit !important}", "ellipsis": "\u2026", "reserved": ["end", "default", "graph", "subgraph", "class", "classDef", "linkStyle", "interpolate", "flowchart", "v", "call", "href", "click"], "colorRe": "#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|[A-Za-z]+", "fontRe": "[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*(?:, ?[A-Za-z][A-Za-z0-9]*(?: [A-Za-z][A-Za-z0-9]*)*)*", "pyspace": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000", "maxEdges": 500, "maxDiagram": 50000, "hiddenReasons": ["NOT_PLANNED", "DUPLICATE"], "options": [{"key": "theme", "emit": "front theme: {}", "default": {"value": "redux-dark"}, "allowed": {"type": "choice", "values": ["default", "base", "dark", "forest", "neutral", "neo", "neo-dark", "redux", "redux-dark", "redux-color", "redux-dark-color"], "text": "default, base, dark, forest, neutral, neo, neo-dark, redux, redux-dark, redux-color, redux-dark-color"}}, {"key": "look", "emit": "front look: {}", "default": {"value": "neo"}, "allowed": {"type": "choice", "values": ["classic", "handDrawn", "neo"], "text": "classic, handDrawn, neo"}}, {"key": "layout", "emit": "front layout: {}", "default": {"value": "dagre"}, "allowed": {"type": "choice", "values": ["dagre", "elk"], "text": "dagre, elk"}}, {"key": "direction", "emit": null, "default": {"value": "TB"}, "allowed": {"type": "choice", "values": ["LR", "RL", "TB", "BT"], "text": "LR, RL, TB, BT"}}, {"key": "curve", "emit": "front flowchart.curve: {}", "default": {"value": "basis"}, "allowed": {"type": "choice", "values": ["basis", "linear", "step", "stepAfter", "monotoneX"], "text": "basis, linear, step, stepAfter, monotoneX"}}, {"key": "font_family", "emit": "front themeVariables.fontFamily: \"{}\"", "default": {"value": "Recursive, Georgia, Arial"}, "allowed": {"type": "check", "nullable": true, "text": "font names such as Arial, Helvetica: letters, digits and spaces, split by commas, or null", "base": "font"}}, {"key": "font_size", "emit": "front themeVariables.fontSize: {}px", "default": {"value": null}, "allowed": {"type": "check", "nullable": true, "text": "an integer from 8 to 40, or null", "base": "int", "low": 8, "high": 40}}, {"key": "show_status", "emit": null, "default": {"value": true}, "allowed": {"type": "choice", "values": [false, true], "text": "false, true"}}, {"key": "show_numbers", "emit": null, "default": {"value": false}, "allowed": {"type": "choice", "values": [false, true], "text": "false, true"}}, {"key": "number_on_own_line", "emit": null, "default": {"value": false}, "allowed": {"type": "choice", "values": [false, true], "text": "false, true"}}, {"key": "title_max", "emit": null, "default": {"value": 25}, "allowed": {"type": "check", "nullable": false, "text": "an integer of 1 or more", "base": "int", "low": 1, "high": null}}, {"key": "labels.task", "emit": null, "default": {"value": "task"}, "allowed": {"type": "check", "nullable": false, "text": "a non-empty string", "base": "text"}}, {"key": "labels.in_progress", "emit": null, "default": {"value": "in-progress"}, "allowed": {"type": "check", "nullable": false, "text": "a non-empty string", "base": "text"}}, {"key": "discussion.category", "emit": null, "default": {"value": "Announcements"}, "allowed": {"type": "check", "nullable": false, "text": "a non-empty string", "base": "text"}}, {"key": "discussion.title", "emit": null, "default": {"value": "Live dependency graph"}, "allowed": {"type": "check", "nullable": false, "text": "a non-empty string", "base": "text"}}, {"key": "styles.*.fill", "emit": "css fill:{}", "default": {"value": null}, "allowed": {"type": "check", "nullable": true, "text": "a hex color such as #1f2937 or a CSS color name, or null", "base": "colour"}}, {"key": "styles.*.border", "emit": "css stroke:{}", "default": {"value": "lightslategray"}, "allowed": {"type": "check", "nullable": true, "text": "a hex color such as #1f2937 or a CSS color name, or null", "base": "colour"}}, {"key": "styles.*.text", "emit": "css color:{}", "default": {"value": null}, "allowed": {"type": "check", "nullable": true, "text": "a hex color such as #1f2937 or a CSS color name, or null", "base": "colour"}}, {"key": "styles.*.status_color", "emit": "theme .* .nodeLabel strong {{color: {} !important}}", "default": {"perStatus": {"done": "mediumpurple", "in_progress": "goldenrod", "ready": "forestgreen", "blocked": "firebrick", "external": "darkgray"}}, "allowed": {"type": "check", "nullable": true, "text": "a hex color such as #1f2937 or a CSS color name, or null", "base": "colour"}}, {"key": "styles.*.shape", "emit": null, "default": {"value": "rounded"}, "allowed": {"type": "map", "pairs": [["rectangle", "[]"], ["rounded", "()"], ["pill", "([])"], ["hexagon", "{{}}"], ["slanted", "[//]"], ["cylinder", "[()]"], ["framed", "[[]]"]], "text": "rectangle, rounded, pill, hexagon, slanted, cylinder, framed"}}, {"key": "styles.*.border_width", "emit": "css stroke-width:{}px", "default": {"value": null}, "allowed": {"type": "check", "nullable": true, "text": "an integer from 1 to 10, or null", "base": "int", "low": 1, "high": 10}}, {"key": "styles.*.border_style", "emit": "css {}", "default": {"perStatus": {"done": "solid", "in_progress": "solid", "ready": "solid", "blocked": "solid", "external": "dashed"}}, "allowed": {"type": "map", "pairs": [["solid", ""], ["dashed", "stroke-dasharray:5 5"]], "text": "solid, dashed"}}, {"key": "styles.*.bold", "emit": "css {}", "default": {"value": false}, "allowed": {"type": "map", "pairs": [[false, ""], [true, "font-weight:bold"]], "text": "false, true"}}, {"key": "styles.*.italic", "emit": "css {}", "default": {"value": false}, "allowed": {"type": "map", "pairs": [[false, ""], [true, "font-style:italic"]], "text": "false, true"}}, {"key": "arrows.color", "emit": "link stroke:{}", "default": {"value": "lightslategray"}, "allowed": {"type": "check", "nullable": true, "text": "a hex color such as #1f2937 or a CSS color name, or null", "base": "colour"}}, {"key": "arrows.width", "emit": "link stroke-width:{}px", "default": {"value": null}, "allowed": {"type": "check", "nullable": true, "text": "an integer from 1 to 10, or null", "base": "int", "low": 1, "high": 10}}, {"key": "arrows.style", "emit": null, "default": {"value": "solid"}, "allowed": {"type": "map", "pairs": [["solid", "-->"], ["dotted", "-.->"], ["thick", "==>"]], "text": "solid, dotted, thick"}}, {"key": "arrows.from_external", "emit": null, "default": {"value": "dotted"}, "allowed": {"type": "map", "pairs": [["solid", "-->"], ["dotted", "-.->"], ["thick", "==>"]], "text": "solid, dotted, thick"}}], "settings": ["theme", "look", "layout", "direction", "curve", "font_family", "font_size", "show_status", "show_numbers", "number_on_own_line", "title_max", "labels.task", "labels.in_progress", "discussion.category", "discussion.title", "styles.done.fill", "styles.in_progress.fill", "styles.ready.fill", "styles.blocked.fill", "styles.external.fill", "styles.done.border", "styles.in_progress.border", "styles.ready.border", "styles.blocked.border", "styles.external.border", "styles.done.text", "styles.in_progress.text", "styles.ready.text", "styles.blocked.text", "styles.external.text", "styles.done.status_color", "styles.in_progress.status_color", "styles.ready.status_color", "styles.blocked.status_color", "styles.external.status_color", "styles.done.shape", "styles.in_progress.shape", "styles.ready.shape", "styles.blocked.shape", "styles.external.shape", "styles.done.border_width", "styles.in_progress.border_width", "styles.ready.border_width", "styles.blocked.border_width", "styles.external.border_width", "styles.done.border_style", "styles.in_progress.border_style", "styles.ready.border_style", "styles.blocked.border_style", "styles.external.border_style", "styles.done.bold", "styles.in_progress.bold", "styles.ready.bold", "styles.blocked.bold", "styles.external.bold", "styles.done.italic", "styles.in_progress.italic", "styles.ready.italic", "styles.blocked.italic", "styles.external.italic", "arrows.color", "arrows.width", "arrows.style", "arrows.from_external"], "sections": {"General": ["theme", "look", "layout", "direction", "curve"], "Text and labels": ["font_family", "font_size", "show_status", "show_numbers", "number_on_own_line", "title_max", "labels.task", "labels.in_progress", "discussion.category", "discussion.title"], "styles.done": ["styles.done.fill", "styles.done.border", "styles.done.text", "styles.done.status_color", "styles.done.shape", "styles.done.border_width", "styles.done.border_style", "styles.done.bold", "styles.done.italic"], "styles.in_progress": ["styles.in_progress.fill", "styles.in_progress.border", "styles.in_progress.text", "styles.in_progress.status_color", "styles.in_progress.shape", "styles.in_progress.border_width", "styles.in_progress.border_style", "styles.in_progress.bold", "styles.in_progress.italic"], "styles.ready": ["styles.ready.fill", "styles.ready.border", "styles.ready.text", "styles.ready.status_color", "styles.ready.shape", "styles.ready.border_width", "styles.ready.border_style", "styles.ready.bold", "styles.ready.italic"], "styles.blocked": ["styles.blocked.fill", "styles.blocked.border", "styles.blocked.text", "styles.blocked.status_color", "styles.blocked.shape", "styles.blocked.border_width", "styles.blocked.border_style", "styles.blocked.bold", "styles.blocked.italic"], "styles.external": ["styles.external.fill", "styles.external.border", "styles.external.text", "styles.external.status_color", "styles.external.shape", "styles.external.border_width", "styles.external.border_style", "styles.external.bold", "styles.external.italic"], "Arrows": ["arrows.color", "arrows.width", "arrows.style", "arrows.from_external"]}, "colorNames": ["aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black", "blanchedalmond", "blue", "blueviolet", "brown", "burlywood", "cadetblue", "chartreuse", "chocolate", "coral", "cornflowerblue", "cornsilk", "crimson", "cyan", "darkblue", "darkcyan", "darkgoldenrod", "darkgray", "darkgreen", "darkgrey", "darkkhaki", "darkmagenta", "darkolivegreen", "darkorange", "darkorchid", "darkred", "darksalmon", "darkseagreen", "darkslateblue", "darkslategray", "darkslategrey", "darkturquoise", "darkviolet", "deeppink", "deepskyblue", "dimgray", "dimgrey", "dodgerblue", "firebrick", "floralwhite", "forestgreen", "fuchsia", "gainsboro", "ghostwhite", "gold", "goldenrod", "gray", "green", "greenyellow", "grey", "honeydew", "hotpink", "indianred", "indigo", "ivory", "khaki", "lavender", "lavenderblush", "lawngreen", "lemonchiffon", "lightblue", "lightcoral", "lightcyan", "lightgoldenrodyellow", "lightgray", "lightgreen", "lightgrey", "lightpink", "lightsalmon", "lightseagreen", "lightskyblue", "lightslategray", "lightslategrey", "lightsteelblue", "lightyellow", "lime", "limegreen", "linen", "magenta", "maroon", "mediumaquamarine", "mediumblue", "mediumorchid", "mediumpurple", "mediumseagreen", "mediumslateblue", "mediumspringgreen", "mediumturquoise", "mediumvioletred", "midnightblue", "mintcream", "mistyrose", "moccasin", "navajowhite", "navy", "oldlace", "olive", "olivedrab", "orange", "orangered", "orchid", "palegoldenrod", "palegreen", "paleturquoise", "palevioletred", "papayawhip", "peachpuff", "peru", "pink", "plum", "powderblue", "purple", "rebeccapurple", "red", "rosybrown", "royalblue", "saddlebrown", "salmon", "sandybrown", "seagreen", "seashell", "sienna", "silver", "skyblue", "slateblue", "slategray", "slategrey", "snow", "springgreen", "steelblue", "tan", "teal", "thistle", "tomato", "turquoise", "violet", "wheat", "white", "whitesmoke", "yellow", "yellowgreen"], "colorHex": {"aliceblue": "#f0f8ff", "antiquewhite": "#faebd7", "aqua": "#00ffff", "aquamarine": "#7fffd4", "azure": "#f0ffff", "beige": "#f5f5dc", "bisque": "#ffe4c4", "black": "#000000", "blanchedalmond": "#ffebcd", "blue": "#0000ff", "blueviolet": "#8a2be2", "brown": "#a52a2a", "burlywood": "#deb887", "cadetblue": "#5f9ea0", "chartreuse": "#7fff00", "chocolate": "#d2691e", "coral": "#ff7f50", "cornflowerblue": "#6495ed", "cornsilk": "#fff8dc", "crimson": "#dc143c", "cyan": "#00ffff", "darkblue": "#00008b", "darkcyan": "#008b8b", "darkgoldenrod": "#b8860b", "darkgray": "#a9a9a9", "darkgreen": "#006400", "darkgrey": "#a9a9a9", "darkkhaki": "#bdb76b", "darkmagenta": "#8b008b", "darkolivegreen": "#556b2f", "darkorange": "#ff8c00", "darkorchid": "#9932cc", "darkred": "#8b0000", "darksalmon": "#e9967a", "darkseagreen": "#8fbc8f", "darkslateblue": "#483d8b", "darkslategray": "#2f4f4f", "darkslategrey": "#2f4f4f", "darkturquoise": "#00ced1", "darkviolet": "#9400d3", "deeppink": "#ff1493", "deepskyblue": "#00bfff", "dimgray": "#696969", "dimgrey": "#696969", "dodgerblue": "#1e90ff", "firebrick": "#b22222", "floralwhite": "#fffaf0", "forestgreen": "#228b22", "fuchsia": "#ff00ff", "gainsboro": "#dcdcdc", "ghostwhite": "#f8f8ff", "gold": "#ffd700", "goldenrod": "#daa520", "gray": "#808080", "green": "#008000", "greenyellow": "#adff2f", "grey": "#808080", "honeydew": "#f0fff0", "hotpink": "#ff69b4", "indianred": "#cd5c5c", "indigo": "#4b0082", "ivory": "#fffff0", "khaki": "#f0e68c", "lavender": "#e6e6fa", "lavenderblush": "#fff0f5", "lawngreen": "#7cfc00", "lemonchiffon": "#fffacd", "lightblue": "#add8e6", "lightcoral": "#f08080", "lightcyan": "#e0ffff", "lightgoldenrodyellow": "#fafad2", "lightgray": "#d3d3d3", "lightgreen": "#90ee90", "lightgrey": "#d3d3d3", "lightpink": "#ffb6c1", "lightsalmon": "#ffa07a", "lightseagreen": "#20b2aa", "lightskyblue": "#87cefa", "lightslategray": "#778899", "lightslategrey": "#778899", "lightsteelblue": "#b0c4de", "lightyellow": "#ffffe0", "lime": "#00ff00", "limegreen": "#32cd32", "linen": "#faf0e6", "magenta": "#ff00ff", "maroon": "#800000", "mediumaquamarine": "#66cdaa", "mediumblue": "#0000cd", "mediumorchid": "#ba55d3", "mediumpurple": "#9370db", "mediumseagreen": "#3cb371", "mediumslateblue": "#7b68ee", "mediumspringgreen": "#00fa9a", "mediumturquoise": "#48d1cc", "mediumvioletred": "#c71585", "midnightblue": "#191970", "mintcream": "#f5fffa", "mistyrose": "#ffe4e1", "moccasin": "#ffe4b5", "navajowhite": "#ffdead", "navy": "#000080", "oldlace": "#fdf5e6", "olive": "#808000", "olivedrab": "#6b8e23", "orange": "#ffa500", "orangered": "#ff4500", "orchid": "#da70d6", "palegoldenrod": "#eee8aa", "palegreen": "#98fb98", "paleturquoise": "#afeeee", "palevioletred": "#db7093", "papayawhip": "#ffefd5", "peachpuff": "#ffdab9", "peru": "#cd853f", "pink": "#ffc0cb", "plum": "#dda0dd", "powderblue": "#b0e0e6", "purple": "#800080", "rebeccapurple": "#663399", "red": "#ff0000", "rosybrown": "#bc8f8f", "royalblue": "#4169e1", "saddlebrown": "#8b4513", "salmon": "#fa8072", "sandybrown": "#f4a460", "seagreen": "#2e8b57", "seashell": "#fff5ee", "sienna": "#a0522d", "silver": "#c0c0c0", "skyblue": "#87ceeb", "slateblue": "#6a5acd", "slategray": "#708090", "slategrey": "#708090", "snow": "#fffafa", "springgreen": "#00ff7f", "steelblue": "#4682b4", "tan": "#d2b48c", "teal": "#008080", "thistle": "#d8bfd8", "tomato": "#ff6347", "turquoise": "#40e0d0", "violet": "#ee82ee", "wheat": "#f5deb3", "white": "#ffffff", "whitesmoke": "#f5f5f5", "yellow": "#ffff00", "yellowgreen": "#9acd32"}, "unavailable": {}, "sampleLabel": "in-progress", "defaults": {"theme": "redux-dark", "look": "neo", "layout": "dagre", "direction": "TB", "curve": "basis", "font_family": "Recursive, Georgia, Arial", "font_size": null, "show_status": true, "show_numbers": false, "number_on_own_line": false, "title_max": 25, "labels": {"task": "task", "in_progress": "in-progress"}, "discussion": {"category": "Announcements", "title": "Live dependency graph"}, "styles": {"done": {"fill": null, "border": "lightslategray", "text": null, "status_color": "mediumpurple", "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false}, "in_progress": {"fill": null, "border": "lightslategray", "text": null, "status_color": "goldenrod", "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false}, "ready": {"fill": null, "border": "lightslategray", "text": null, "status_color": "forestgreen", "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false}, "blocked": {"fill": null, "border": "lightslategray", "text": null, "status_color": "firebrick", "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false}, "external": {"fill": null, "border": "lightslategray", "text": null, "status_color": "darkgray", "shape": "rounded", "border_width": null, "border_style": "dashed", "bold": false, "italic": false}}, "arrows": {"color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted"}}, "configLines": [["fill", "border", "text", "status_color"], ["shape", "border_width", "border_style", "bold", "italic"]]}</script>
+<script type="application/json" id="tgp-sample">[{"number": 2, "title": "Write design doc", "url": "https://github.com/ComplexRobot/issue-grapher/issues/2", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": []}, {"number": 3, "title": "Set up CI pipeline", "url": "https://github.com/ComplexRobot/issue-grapher/issues/3", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task", "in-progress"], "blockedBy": []}, {"number": 4, "title": "Build input parser", "url": "https://github.com/ComplexRobot/issue-grapher/issues/4", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 2, "title": "Write design doc", "url": "https://github.com/ComplexRobot/issue-grapher/issues/2", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher"}]}, {"number": 5, "title": "Build output exporter", "url": "https://github.com/ComplexRobot/issue-grapher/issues/5", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 2, "title": "Write design doc", "url": "https://github.com/ComplexRobot/issue-grapher/issues/2", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher"}]}, {"number": 6, "title": "Add end-to-end tests", "url": "https://github.com/ComplexRobot/issue-grapher/issues/6", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 3, "title": "Set up CI pipeline", "url": "https://github.com/ComplexRobot/issue-grapher/issues/3", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}, {"number": 4, "title": "Build input parser", "url": "https://github.com/ComplexRobot/issue-grapher/issues/4", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher"}, {"number": 5, "title": "Build output exporter", "url": "https://github.com/ComplexRobot/issue-grapher/issues/5", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}]}, {"number": 7, "title": "Write user guide", "url": "https://github.com/ComplexRobot/issue-grapher/issues/7", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 4, "title": "Build input parser", "url": "https://github.com/ComplexRobot/issue-grapher/issues/4", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher"}, {"number": 5, "title": "Build output exporter", "url": "https://github.com/ComplexRobot/issue-grapher/issues/5", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}]}, {"number": 8, "title": "Add plugin support", "url": "https://github.com/ComplexRobot/issue-grapher/issues/8", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 2, "title": "Write design doc", "url": "https://github.com/ComplexRobot/issue-grapher/issues/2", "state": "CLOSED", "stateReason": "COMPLETED", "repo": "ComplexRobot/issue-grapher"}]}, {"number": 10, "title": "Release version 1.0", "url": "https://github.com/ComplexRobot/issue-grapher/issues/10", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher", "labels": ["task"], "blockedBy": [{"number": 6, "title": "Add end-to-end tests", "url": "https://github.com/ComplexRobot/issue-grapher/issues/6", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}, {"number": 7, "title": "Write user guide", "url": "https://github.com/ComplexRobot/issue-grapher/issues/7", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}, {"number": 9, "title": "Reserve package name on the registry", "url": "https://github.com/ComplexRobot/issue-grapher/issues/9", "state": "OPEN", "stateReason": null, "repo": "ComplexRobot/issue-grapher"}]}]</script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js" onerror="window.__tgpNoMermaid=true;document.getElementById('tgp-load').hidden=false"></script>
+<script>
+(function () {
+'use strict';
+function tgpMakeGenerator(SPEC) {
+  'use strict';
+  class Fail extends Error {}
+  const STATUSES = SPEC.statuses;
+  const OPTIONS = SPEC.options;
+  const cls = (s) => s.replace(/[\\\]\-^]/g, (c) => '\\' + c);
+  const SPACE = cls(SPEC.pyspace);
+  const COLOR_RE = new RegExp('^(?:' + SPEC.colorRe + ')$');
+  const FONT_RE = new RegExp('^(?:' + SPEC.fontRe + ')$');
+  const TRAIL_RE = new RegExp('[' + SPACE + '\\x00-\\x1f\\x7f]+$');
+  const STRIP_RE = new RegExp('^[' + SPACE + ']+|[' + SPACE + ']+$', 'g');
+
+  // Python ordering of str (code points), tuples and json.dumps.
+  function cmpStr(a, b) {
+    const x = Array.from(a), y = Array.from(b);
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+      if (d) return d;
+    }
+    return x.length - y.length;
+  }
+  function cmp(a, b) {
+    if (Array.isArray(a)) {
+      for (let i = 0; i < Math.min(a.length, b.length); i++) {
+        const d = cmp(a[i], b[i]);
+        if (d) return d;
+      }
+      return a.length - b.length;
+    }
+    if (typeof a === 'string') return cmpStr(a, b);
+    return Number(a) - Number(b);
+  }
+  function pyFloat(x) {
+    const [mant, e] = x.toExponential().split('e');
+    const exp = Number(e);
+    if (exp < -4 || exp >= 16) return mant + 'e' + (exp < 0 ? '-' : '+') + String(Math.abs(exp)).padStart(2, '0');
+    return String(x);
+  }
+  function dumps(v) {
+    if (v === null || v === undefined) return 'null';
+    if (v === true) return 'true';
+    if (v === false) return 'false';
+    if (typeof v === 'number') {
+      if (!isFinite(v)) return v > 0 ? 'Infinity' : v < 0 ? '-Infinity' : 'NaN';
+      return Number.isInteger(v) ? String(v) : pyFloat(v);
+    }
+    if (typeof v === 'string') {
+      return JSON.stringify(v).replace(/[\u007f-\uffff]/g,
+        (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    }
+    if (Array.isArray(v)) return '[' + v.map(dumps).join(', ') + ']';
+    return '{' + Object.keys(v).map((k) => dumps(k) + ': ' + dumps(v[k])).join(', ') + '}';
+  }
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isDict = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const pyLen = (s) => Array.from(s).length;
+
+  function bad(key, value, allowed) {
+    throw new Fail('config.json: bad value ' + dumps(value) + ' for "' + key + '"; allowed: ' + allowed);
+  }
+
+  // ---- checks: one per kind of `allowed` cell ----
+  const isInt = (v) => typeof v === 'number' && Number.isInteger(v);
+  function checkOf(allowed) {
+    let base;
+    if (allowed.base === 'colour') {
+      base = (v) => typeof v === 'string' && COLOR_RE.test(v) && !SPEC.reserved.includes(v);
+    } else if (allowed.base === 'text') {
+      base = (v) => typeof v === 'string' && v.replace(STRIP_RE, '') !== '';
+    } else if (allowed.base === 'font') {
+      base = (v) => typeof v === 'string' && FONT_RE.test(v);
+    } else {
+      const { low, high } = allowed;
+      base = (v) => isInt(v) && low <= v && v <= (high || v);
+    }
+    return allowed.nullable ? (v) => v === null || base(v) : base;
+  }
+  const sameChoice = (v, c) => typeof v === typeof c && v === c;
+  const choicesOf = (a) => (a.type === 'map' ? a.pairs.map((p) => p[0]) : a.values);
+  const ROWS = OPTIONS.map((o) => ({ ...o, check: o.allowed.type === 'check' ? checkOf(o.allowed) : null }));
+
+  function settings() {
+    const out = [];
+    ROWS.forEach((row, index) => {
+      for (const st of row.key.includes('*') ? STATUSES : ['']) {
+        const d = row.default;
+        const value = 'perStatus' in d ? d.perStatus[st] : d.value;
+        out.push({ key: row.key.split('*').join(st), def: value, row: index });
+      }
+    });
+    return out;
+  }
+  const SETTINGS = settings();
+  const ROW_OF = Object.fromEntries(SETTINGS.map((s) => [s.key, ROWS[s.row]]));
+
+  function lookup(config, key) {
+    for (const part of key.split('.')) config = config[part];
+    return config;
+  }
+  function nest(pairs) {
+    const out = {};
+    for (const [key, value] of pairs) {
+      const groups = key.split('.');
+      const name = groups.pop();
+      let node = out;
+      for (const g of groups) {
+        if (!has(node, g)) node[g] = {};
+        node = node[g];
+      }
+      node[name] = value;
+    }
+    return out;
+  }
+  const DEFAULTS = nest(SETTINGS.map((s) => [s.key, s.def]));
+
+  function merge(defaults, raw, prefix) {
+    if (!isDict(raw)) bad(prefix.replace(/\.+$/, '') || '(top level)', raw, 'a JSON object');
+    const unknown = Object.keys(raw).filter((k) => !has(defaults, k)).sort(cmpStr);
+    if (unknown.length) {
+      throw new Fail('config.json: unknown key "' + prefix + unknown[0] + '"; allowed keys: ' +
+                     Object.keys(defaults).join(', '));
+    }
+    const out = {};
+    for (const [key, d] of Object.entries(defaults)) {
+      out[key] = isDict(d) ? merge(d, has(raw, key) ? raw[key] : {}, prefix + key + '.')
+                           : (has(raw, key) ? raw[key] : d);
+    }
+    return out;
+  }
+
+  // The error for one setting's value, or null when render.py accepts it.
+  function checkSetting(key, value) {
+    const row = ROW_OF[key];
+    const a = row.allowed;
+    if (a.type === 'check') return row.check(value) ? null : failText(key, value, a.text);
+    return choicesOf(a).some((c) => sameChoice(value, c)) ? null : failText(key, value, a.text);
+  }
+  function failText(key, value, text) {
+    try { bad(key, value, text); } catch (e) { return e.message; }
+  }
+
+  function validateConfig(raw) {
+    const config = merge(DEFAULTS, raw, '');
+    for (const s of SETTINGS) {
+      const value = lookup(config, s.key);
+      const msg = checkSetting(s.key, value);
+      if (msg) throw new Fail(msg);
+    }
+    const arrows = config.arrows;
+    if (arrows.width !== null && (arrows.style === 'thick' || arrows.from_external === 'thick')) {
+      bad('arrows.width', arrows.width, 'null while arrows.style or arrows.from_external ' +
+          'is thick, as a set width makes thick arrows that width too');
+    }
+    return config;
+  }
+
+  // ---- render ----
+  const plain = (t) => t.replace(/[\x00-\x1f\x7f]+/g, ' ').split('@').join('@\u200b');
+  function shorten(title, size) {
+    const cps = Array.from(title);
+    if (cps.length <= size) return title;
+    return cps.slice(0, Math.max(size - 1, 0)).join('').replace(TRAIL_RE, '') + SPEC.ellipsis;
+  }
+  function mermaidText(text) {
+    let t = plain(text).split('#').join('#35;');
+    for (const [a, b] of [['&', '#38;'], ['"', '#quot;'], ['<', '#lt;'], ['>', '#gt;'], ['`', '#96;'],
+                          ['\\', '#92;'], ['%', '#37;'], ['$', '#36;'], [':', '#58;']]) {
+      t = t.split(a).join(b);
+    }
+    return t;
+  }
+  function markdownLabelText(text) {
+    const t = plain(text).replace(/[!-\/:-@\[-`{-~]/g, (c) => '#' + c.charCodeAt(0) + ';');
+    return t.replace(/^ +| +$/g, (m) => '#32;'.repeat(m.length));
+  }
+  const isHidden = (item) => item.state === 'CLOSED' && SPEC.hiddenReasons.includes(item.stateReason);
+  function statusOf(issue, label) {
+    if (issue.state === 'CLOSED') return isHidden(issue) ? 'hidden' : 'done';
+    if (issue.labels.map((l) => l.toLowerCase()).includes(label.toLowerCase())) return 'in_progress';
+    if (issue.blockedBy.some((b) => b.state === 'OPEN')) return 'blocked';
+    return 'ready';
+  }
+  function nodeKey(item, repo) {
+    const other = item.repo.toLowerCase() !== repo.toLowerCase();
+    return [other, other ? item.repo.toLowerCase() : '', item.number];
+  }
+  function nodeId(key, st, others) {
+    const [other, otherRepo, num] = key;
+    if (other) return 'x' + (others.indexOf(otherRepo) + 1) + '_' + num;
+    return (st === 'external' ? 'x' : 'i') + num;
+  }
+  function prefix(item, repo) {
+    return nodeKey(item, repo)[0] ? item.repo + '#' + item.number : '#' + item.number;
+  }
+  function format(template, value) {
+    return template.replace(/\{\{|\}\}|\{\}/g, (m) => (m === '{{' ? '{' : m === '}}' ? '}' : String(value)));
+  }
+  function emitted(config, place, st = '') {
+    const out = [];
+    for (const row of ROWS) {
+      const emit = row.emit || '';
+      const i = emit.indexOf(' ');
+      const where = i < 0 ? emit : emit.slice(0, i);
+      const template = i < 0 ? '' : emit.slice(i + 1);
+      if (where !== place) continue;
+      let value = lookup(config, row.key.split('*').join(st));
+      if (row.allowed.type === 'map') value = row.allowed.pairs.find((p) => sameChoice(value, p[0]))[1];
+      if (value !== null && value !== '') out.push(format(template.split('*').join(st), value));
+    }
+    return out;
+  }
+  function* yamlLines(tree, indent) {
+    for (const [name, value] of Object.entries(tree)) {
+      if (isDict(value)) {
+        yield indent + name + ':';
+        yield* yamlLines(value, indent + '  ');
+      } else {
+        yield indent + name + ': ' + value;
+      }
+    }
+  }
+  function frontMatter(config) {
+    const tree = nest(emitted(config, 'front').map((t) => {
+      const i = t.indexOf(': ');
+      return [t.slice(0, i), t.slice(i + 2)];
+    }));
+    const rules = STATUSES.flatMap((st) => emitted(config, 'theme', st));
+    const css = [SPEC.linkCss].concat(config.show_status ? rules : []).join(' ');
+    return ['---', 'config:', ...yamlLines(tree, '  '), '  themeCSS: "' + css + '"', '---', ''].join('\n');
+  }
+  function diagramText(nodes, edges, repo, config) {
+    const keys = [...nodes.keys()].sort((a, b) => cmp(JSON.parse(a), JSON.parse(b)));
+    const others = [...new Set(keys.map((k) => JSON.parse(k)).filter((k) => k[0]).map((k) => k[1]))].sort(cmpStr);
+    const ids = new Map(keys.map((k) => [k, nodeId(JSON.parse(k), nodes.get(k)[1], others)]));
+    const styles = config.styles, arrows = config.arrows;
+    const markdown = config.show_status;
+    const escape = markdown ? markdownLabelText : mermaidText;
+    const lines = ['flowchart ' + config.direction];
+    for (const key of keys) {
+      const [item, st] = nodes.get(key);
+      let label = escape(shorten(item.title, config.title_max));
+      if (config.show_numbers) {
+        const num = markdown ? escape(prefix(item, repo)) : prefix(item, repo);
+        label = num + (config.number_on_own_line ? '\n' : ' ') + label;
+      }
+      if (markdown) label = '`' + (label || '#32;') + '\n**' + st.split('_').join('-') + '**`';
+      label = label || ' ';
+      const shape = SPEC.shapes[styles[st].shape];
+      const half = Math.floor(shape.length / 2);
+      lines.push('  ' + ids.get(key) + shape.slice(0, half) + '"' + label + '"' + shape.slice(half));
+    }
+    const sortedEdges = [...edges].map((e) => JSON.parse(e)).sort(cmp);
+    for (const [blocked, blocker] of sortedEdges) {
+      const bk = JSON.stringify(blocker), dk = JSON.stringify(blocked);
+      const arrow = SPEC.arrows[arrows[nodes.get(bk)[1] === 'external' ? 'from_external' : 'style']];
+      lines.push('  ' + ids.get(bk) + ' ' + arrow + ' ' + ids.get(dk));
+    }
+    const link = emitted(config, 'link');
+    if (edges.size && link.length) lines.push('  linkStyle default ' + link.join(','));
+    for (const key of keys) lines.push('  click ' + ids.get(key) + ' "' + nodes.get(key)[0].url + '"');
+    for (const name of STATUSES) {
+      const css = emitted(config, 'css', name);
+      if (css.length) lines.push('  classDef ' + name + ' ' + css.join(','));
+    }
+    for (const name of STATUSES) {
+      const members = keys.filter((k) => nodes.get(k)[1] === name).map((k) => ids.get(k));
+      if (members.length) lines.push('  class ' + members.join(',') + ' ' + name);
+    }
+    return lines.join('\n') + '\n';
+  }
+  // front_matter + diagram_text, as render() puts them between ```mermaid and ```.
+  function mermaidBlock(issues, config) {
+    const status = new Map(issues.map((i) => [i.number, statusOf(i, config.labels.in_progress)]));
+    const tasks = issues.filter((i) => status.get(i.number) !== 'hidden');
+    if (!tasks.length) throw new Fail('no task issues');
+    const repo = issues[0].repo;
+    const nodes = new Map(), edges = new Set();
+    for (const task of tasks) {
+      const tk = JSON.stringify(nodeKey(task, repo));
+      nodes.set(tk, [task, status.get(task.number)]);
+      for (const blocker of task.blockedBy) {
+        const key = nodeKey(blocker, repo);
+        const internal = !key[0] && status.has(blocker.number);
+        if ((internal && status.get(blocker.number) === 'hidden') || isHidden(blocker)) continue;
+        if (!internal) nodes.set(JSON.stringify(key), [blocker, 'external']);
+        edges.add(JSON.stringify([JSON.parse(tk), key]));
+      }
+    }
+    if (edges.size > SPEC.maxEdges) throw new Fail('graph has ' + edges.size + ' edges, over the limit of ' + SPEC.maxEdges);
+    const diagram = diagramText(nodes, edges, repo, config);
+    if (pyLen(diagram) > SPEC.maxDiagram) {
+      throw new Fail('diagram has ' + pyLen(diagram) + ' characters, over the limit of ' + SPEC.maxDiagram);
+    }
+    return frontMatter(config) + diagram;
+  }
+  // The sample with its in-progress label renamed to labels.in_progress (as build_playground.py).
+  function issuesFor(config, sample) {
+    const label = config.labels.in_progress;
+    return sample.map((i) => ({ ...i, labels: i.labels.map((x) => (x === SPEC.sampleLabel ? label : x)) }));
+  }
+  // What the playground shows: the Mermaid block, or 'ERROR: <message>' as render.py prints it.
+  function run(raw, sample) {
+    try {
+      const config = validateConfig(raw);
+      return mermaidBlock(issuesFor(config, sample), config);
+    } catch (e) {
+      if (e instanceof Fail) return 'ERROR: ' + e.message;
+      throw e;
+    }
+  }
+  // config.json text in the repo's layout, as build_playground.py's config_text.
+  function configText(config) {
+    const inline = (o, keys) => keys.map((k) => dumps(k) + ': ' + dumps(o[k])).join(', ');
+    const lines = SPEC.configLines;
+    const out = ['{'];
+    const items = Object.keys(config);
+    items.forEach((key, i) => {
+      const value = config[key], comma = i < items.length - 1 ? ',' : '';
+      if (!isDict(value)) out.push('  ' + dumps(key) + ': ' + dumps(value) + comma);
+      else if (!Object.values(value).some(isDict)) out.push('  ' + dumps(key) + ': { ' + inline(value, Object.keys(value)) + ' }' + comma);
+      else {
+        out.push('  ' + dumps(key) + ': {');
+        const subs = Object.keys(value);
+        subs.forEach((name, j) => {
+          out.push('    ' + dumps(name) + ': {');
+          lines.forEach((keys, n) => out.push('      ' + inline(value[name], keys) + (n < lines.length - 1 ? ',' : '')));
+          out.push('    }' + (j < subs.length - 1 ? ',' : ''));
+        });
+        out.push('  }' + comma);
+      }
+    });
+    out.push('}');
+    return out.join('\n') + '\n';
+  }
+  return { Fail, SETTINGS, DEFAULTS, ROW_OF, validateConfig, checkSetting, mermaidBlock, issuesFor, run, dumps, lookup, configText };
+}
+const SPEC = JSON.parse(document.getElementById('tgp-spec').textContent);
+const SAMPLE = JSON.parse(document.getElementById('tgp-sample').textContent);
+const G = tgpMakeGenerator(SPEC);
+const M = window.mermaid;
+const $ = (id) => document.getElementById(id);
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const PAGES = { dark: { bg: 'rgb(13,17,23)', accent: 'rgb(68,147,248)' },
+                light: { bg: 'rgb(255,255,255)', accent: 'rgb(9,105,218)' } };
+const HEX = SPEC.colorHex;
+const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+// The one state object; everything on screen is painted from it.
+const S = { cfg: clone(G.DEFAULTS), page: prefersDark ? 'dark' : 'light', fit: true, remembered: {},
+            text: null, error: '', drawn: null, drawError: '', ms: null, said: '' };
+
+function getv(key) { return G.lookup(S.cfg, key); }
+function setv(key, value) {
+  const parts = key.split('.');
+  const last = parts.pop();
+  let node = S.cfg;
+  for (const p of parts) node = node[p];
+  node[last] = value;
+}
+const DEF = Object.fromEntries(G.SETTINGS.map((s) => [s.key, s.def]));
+const changed = (key) => getv(key) !== DEF[key];
+function diffs() { return G.SETTINGS.filter((s) => changed(s.key)).map((s) => s.key); }
+function configText() { return G.configText(S.cfg); }
+function seed(a) {
+  if (a.base === 'colour') return 'steelblue';
+  if (a.base === 'font') return 'Arial';
+  if (a.base === 'int') return a.high && a.high >= 16 ? 16 : Math.min(a.high || 2, Math.max(a.low, 2));
+  return 'text';
+}
+// A color value as the picker's #rrggbb, or null when it has none (null, or not a color).
+function hexOf(v) {
+  if (typeof v !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(HEX, v.toLowerCase())) return HEX[v.toLowerCase()];
+  const m = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(v);
+  if (!m) return null;
+  let h = m[1].toLowerCase();
+  if (h.length <= 4) h = h.slice(0, 3).split('').map((x) => x + x).join('');
+  return '#' + h.slice(0, 6);
+}
+function sectionTitle(name) {
+  return name.startsWith('styles.') ? 'Status: ' + name.slice(7).replace('_', '-') + '  (styles.' + name.slice(7) + ')' : name;
+}
+
+// ---------- controls (built once, painted from S by paint()) ----------
+const CONTROLS = [];
+const SECTIONS = [];
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function buildPanel() {
+  const host = $('tgp-sections');
+  let first = true;
+  for (const [name, keys] of Object.entries(SPEC.sections)) {
+    const det = el('details', 'sec');
+    if (first) det.open = true;
+    first = false;
+    const sum = el('summary');
+    sum.appendChild(el('span', '', sectionTitle(name)));
+    const cnt = el('span', 'cnt');
+    sum.appendChild(cnt);
+    det.appendChild(sum);
+    SECTIONS.push({ keys, cnt });
+    for (const key of keys) det.appendChild(buildRow(key));
+    host.appendChild(det);
+  }
+}
+// The 'theme decides' box of a nullable setting. The other controls stay enabled: using any of
+// them sets a value, which unticks it.
+function themeBox(c, ctl) {
+  const l = el('label', 'chk');
+  c.theme = el('input'); c.theme.type = 'checkbox';
+  l.appendChild(c.theme); l.appendChild(document.createTextNode(' theme decides'));
+  c.theme.addEventListener('change', () => {
+    if (c.theme.checked) { S.remembered[c.key] = getv(c.key); setv(c.key, null); }
+    else { const r = S.remembered[c.key]; setv(c.key, r !== undefined && r !== null ? r : seed(c.a)); }
+    render();
+  });
+  ctl.appendChild(l);
+}
+function buildRow(key) {
+  const row = G.ROW_OF[key];
+  const a = row.allowed;
+  const c = { key, a, row: el('div', 'row') };
+  c.row.dataset.key = key;
+  const lab = el('div', 'lab');
+  const short = key.startsWith('styles.') ? key.split('.').slice(2).join('.') : key;
+  lab.appendChild(el('span', 'k', short));
+  c.val = el('span', 'v');
+  lab.appendChild(c.val);
+  c.reset = el('button', 'rst', '\u21BA');
+  c.reset.type = 'button';
+  c.reset.title = 'Reset ' + key + ' to ' + G.dumps(DEF[key]);
+  c.reset.setAttribute('aria-label', c.reset.title);
+  c.reset.addEventListener('click', () => { setv(key, DEF[key]); delete S.remembered[key]; render(); });
+  lab.appendChild(c.reset);
+  c.row.appendChild(lab);
+  const ctl = el('div', 'ctl');
+  const choices = a.type === 'map' ? a.pairs.map((p) => p[0]) : a.type === 'choice' ? a.values : null;
+  if (choices && choices.every((v) => typeof v === 'boolean')) {
+    c.kind = 'bool';
+    const l = el('label', 'chk');
+    c.input = el('input'); c.input.type = 'checkbox';
+    c.input.setAttribute('aria-label', key);
+    l.appendChild(c.input); l.appendChild(document.createTextNode(' true'));
+    c.input.addEventListener('change', () => { setv(key, c.input.checked); render(); });
+    ctl.appendChild(l);
+  } else if (choices) {
+    c.kind = 'select';
+    c.input = el('select');
+    c.input.setAttribute('aria-label', key);
+    const gone = SPEC.unavailable[key] || [];
+    for (const v of choices) {
+      if (gone.includes(v)) continue;
+      const o = el('option', '', v); o.value = v; c.input.appendChild(o);
+    }
+    c.input.addEventListener('change', () => { setv(key, c.input.value); render(); });
+    ctl.appendChild(c.input);
+    if (gone.length) c.row.appendChild(el('div', 'hint', 'Left out: ' + gone.join(', ') + ' (not drawable by this Mermaid).'));
+  } else if (a.base === 'colour') {
+    // A color: a swatch, a dropdown of CSS color names, a color picker for any RGB value, and
+    // the value as text (editable, for hex codes such as #1f2937).
+    c.kind = 'colour';
+    c.sw = el('span', 'sw');
+    ctl.appendChild(c.sw);
+    c.names = el('select', 'names');
+    c.names.setAttribute('aria-label', key + ': color name');
+    c.blank = el('option', '', ''); c.blank.value = ''; c.names.appendChild(c.blank);
+    for (const n of SPEC.colorNames) { const o = el('option', '', n); o.value = n; c.names.appendChild(o); }
+    c.names.addEventListener('change', () => { if (c.names.value) { setv(key, c.names.value); render(); } });
+    ctl.appendChild(c.names);
+    c.pick = el('input'); c.pick.type = 'color'; c.pick.value = '#808080';
+    c.pick.setAttribute('aria-label', key + ': any color');
+    c.pick.title = 'Pick any color (saved as a hex code)';
+    c.pick.addEventListener('input', () => { setv(key, c.pick.value.toLowerCase()); render(); });
+    ctl.appendChild(c.pick);
+    c.input = el('input', 'hexv'); c.input.type = 'text'; c.input.spellcheck = false;
+    c.input.setAttribute('aria-label', key + ': value');
+    c.input.addEventListener('input', () => { setv(key, c.input.value); render(); });
+    c.input.addEventListener('blur', () => render());
+    ctl.appendChild(c.input);
+    if (a.nullable) themeBox(c, ctl);
+  } else {
+    c.kind = a.base;
+    c.input = el('input');
+    c.input.type = a.base === 'int' ? 'number' : 'text';
+    c.input.spellcheck = false;
+    c.input.setAttribute('aria-label', key);
+    if (a.base === 'int') { c.input.min = a.low; if (a.high) c.input.max = a.high; c.input.step = 1; }
+    c.input.addEventListener('input', () => {
+      let v = c.input.value;
+      if (a.base === 'int') v = v.trim() === '' || !isFinite(Number(v)) ? v : Number(v);
+      setv(key, v);
+      render();
+    });
+    c.input.addEventListener('blur', () => render());
+    ctl.appendChild(c.input);
+    if (a.nullable) themeBox(c, ctl);
+  }
+  c.row.appendChild(ctl);
+  c.err = el('div', 'err');
+  c.row.appendChild(c.err);
+  CONTROLS.push(c);
+  return c.row;
+}
+function paintControl(c) {
+  const v = getv(c.key);
+  c.val.textContent = G.dumps(v);
+  c.val.title = G.dumps(v);
+  const isChanged = changed(c.key);
+  c.row.classList.toggle('changed', isChanged);
+  c.reset.style.visibility = isChanged ? 'visible' : 'hidden';
+  const msg = G.checkSetting(c.key, v);
+  c.err.textContent = msg || '';
+  c.err.style.display = msg ? '' : 'none';
+  if (c.kind === 'bool') { c.input.checked = v === true; return; }
+  if (c.kind === 'select') { c.input.value = v; return; }
+  const isNull = v === null;
+  if (c.theme) c.theme.checked = isNull;
+  if (document.activeElement !== c.input) c.input.value = isNull ? '' : String(v);
+  c.input.placeholder = isNull ? 'theme decides' : '';
+  c.input.classList.toggle('invalid', !!msg);
+  if (c.kind !== 'colour') return;
+  const name = typeof v === 'string' && SPEC.colorNames.includes(v.toLowerCase()) ? v.toLowerCase() : '';
+  c.blank.textContent = isNull ? '(theme decides)' : name ? '(choose a name)' : '(custom color)';
+  c.names.value = name;
+  const hex = hexOf(isNull ? S.remembered[c.key] : v);
+  if (hex && c.pick.value.toLowerCase() !== hex) c.pick.value = hex;
+  const ok = !isNull && !msg && CSS.supports('color', v);
+  c.sw.style.background = ok ? v : '';
+  c.sw.classList.toggle('unknown', !isNull && !ok);
+  c.sw.title = isNull ? 'theme decides' : msg ? 'invalid' : ok ? v : 'render.py accepts this word, but it is not a CSS color: browsers ignore it';
+}
+
+// ---------- the single render function ----------
+let timer = null;
+let seq = 0;
+function render() {
+  CONTROLS.forEach(paintControl);
+  const ds = diffs();
+  for (const s of SECTIONS) {
+    const n = s.keys.filter(changed).length;
+    s.cnt.textContent = n ? n + ' changed' : '';
+  }
+  $('tgp-nchg').textContent = ds.length ? '\u00B7 ' + ds.length + ' changed' : '';
+  const out = G.run(S.cfg, SAMPLE);
+  if (out.startsWith('ERROR: ')) { S.error = out.slice(7); }
+  else { S.error = ''; S.text = out; }
+  const p = PAGES[S.page];
+  const pv = $('tgp-preview');
+  pv.style.background = p.bg;
+  pv.style.setProperty('--fgColor-accent', p.accent);
+  pv.classList.toggle('fit', S.fit);
+  $('tgp-fit').checked = S.fit;
+  for (const name of ['dark', 'light']) {
+    $('tgp-' + name).classList.toggle('on', S.page === name);
+    $('tgp-' + name).setAttribute('aria-pressed', String(S.page === name));
+  }
+  $('tgp-cfg').textContent = configText();
+  $('tgp-src').textContent = S.text || '';
+  $('tgp-ndiff').textContent = ds.length;
+  const ul = $('tgp-diff');
+  ul.textContent = '';
+  for (const k of ds) {
+    const li = el('li');
+    li.appendChild(document.createTextNode(k + ': '));
+    li.appendChild(el('span', 'was', G.dumps(DEF[k])));
+    li.appendChild(document.createTextNode(' \u2192 ' + G.dumps(getv(k))));
+    ul.appendChild(li);
+  }
+  if (!ds.length) ul.appendChild(el('li', '', 'Nothing differs from the defaults.'));
+  for (const id of ['tgp-copy', 'tgp-download']) {
+    $(id).disabled = !!S.error;
+    $(id).title = S.error ? 'Fix the error first: render.py would reject these settings' : '';
+  }
+  $('tgp-said').textContent = S.said;
+  paintMsg();
+  if (!S.error && S.text !== S.drawn && M) {
+    clearTimeout(timer);
+    timer = setTimeout(() => draw(S.text), 150);
+  }
+}
+function paintMsg() {
+  const m = $('tgp-msg');
+  const err = S.error || S.drawError;
+  m.className = 'tgp-msg ' + (err ? 'bad' : 'ok');
+  m.textContent = err ? err + ' (showing the last good chart)' :
+    !M ? 'No preview: Mermaid did not load.' : S.drawn ? 'The chart matches the settings.' : 'Drawing...';
+  $('tgp-ms').textContent = S.ms === null ? '' : 'drawn in ' + Math.round(S.ms) + ' ms';
+}
+async function draw(text) {
+  const my = ++seq;
+  const id = 'tgp-svg-' + my;
+  const t0 = performance.now();
+  try {
+    const res = await M.render(id, text);
+    if (my !== seq) return;
+    $('tgp-preview').innerHTML = res.svg;
+    S.drawn = text; S.drawError = ''; S.ms = performance.now() - t0;
+  } catch (e) {
+    if (my !== seq) return;
+    S.drawError = 'Mermaid: ' + String((e && e.message) || e).split('\n')[0];
+    S.drawn = text;
+  } finally {
+    for (const x of [id, 'd' + id, 'i' + id]) {
+      const n = document.getElementById(x);
+      if (n && !$('tgp-preview').contains(n)) n.remove();
+    }
+  }
+  paintMsg();
+}
+
+// ---------- config.json out ----------
+function say(text) { S.said = text; $('tgp-said').textContent = text; }
+async function copyConfig() {
+  const text = configText();
+  try {
+    await navigator.clipboard.writeText(text);
+    say('Copied config.json.');
+  } catch (e) {
+    // No clipboard access (an old browser, or not allowed): select the text for Ctrl+C.
+    $('tgp-cfgbox').open = true;
+    const range = document.createRange();
+    range.selectNodeContents($('tgp-cfg'));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    say(ok ? 'Copied config.json.' : 'The clipboard is not available here: the text is selected below, press Ctrl+C (Cmd+C on a Mac).');
+  }
+}
+function downloadConfig() {
+  const blob = new Blob([configText()], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = el('a');
+  a.href = url;
+  a.download = 'config.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say('Downloaded config.json.');
+}
+
+// ---------- wiring ----------
+function wire() {
+  $('tgp-dark').addEventListener('click', () => { S.page = 'dark'; render(); });
+  $('tgp-light').addEventListener('click', () => { S.page = 'light'; render(); });
+  $('tgp-fit').addEventListener('change', () => { S.fit = $('tgp-fit').checked; render(); });
+  $('tgp-resetall').addEventListener('click', () => {
+    S.cfg = clone(G.DEFAULTS); S.remembered = {}; S.said = ''; render();
+  });
+  $('tgp-copy').addEventListener('click', copyConfig);
+  $('tgp-download').addEventListener('click', downloadConfig);
+  // A click on a box must not navigate (the boxes are links, as on GitHub).
+  $('tgp-preview').addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('a')) e.preventDefault();
+  }, true);
+}
+
+if (M) M.initialize({ startOnLoad: false });
+else $('tgp-load').hidden = false;
+buildPanel();
+wire();
+window.__tgp = { S, G, render, configText, diffs };
+render();
+})();
+</script>
+</body></html>

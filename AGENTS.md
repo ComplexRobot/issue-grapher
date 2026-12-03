@@ -2,6 +2,7 @@
 - `.github/workflows/task-graph.yml`: runs `render.py` on every issue event, on `workflow_dispatch`, and on a push to `main` that changes `.github/task-graph/**`.
 - `.github/task-graph/render.py`: Python 3, standard library only. Reads every `task` issue and writes the graph.
 - `.github/task-graph/config.json`: styling and naming. Keys are under Config.
+- `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
 
 ## Status rules
 Only issues labelled `task` are tasks.
@@ -19,7 +20,6 @@ The graph is the Live dependency graph discussion in the Announcements category.
 
 ## Mark status
 Replace `N` and `BLOCKER_DB_ID`. gh fills in `{owner}/{repo}` from the checkout. In link commands `N` is the blocked issue. GraphQL `addBlockedBy` and `removeBlockedBy` do the same with `issueId` and `blockingIssueId` node ids.
-
 - Done: `gh api -X PATCH repos/{owner}/{repo}/issues/N -f state=closed -f state_reason=completed`
 - Hidden: the same call with `-f state_reason=not_planned`
 - Add `in-progress`: `gh api -X POST repos/{owner}/{repo}/issues/N/labels -f 'labels[]=in-progress'`

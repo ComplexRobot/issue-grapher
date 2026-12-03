@@ -94,6 +94,8 @@ Adding or removing a "blocked by" link does not start a run. The chart catches u
 
 All settings live in `.github/task-graph/config.json`. Leave one out to use its default, and save a change on `main` to redraw the chart.
 
+To try the settings without editing a file, open the [settings playground](https://complexrobot.github.io/issue-grapher/), which redraws a sample chart as you change them. When it looks right, copy the finished `config.json` from there into your repo.
+
 > [!WARNING]
 > An unknown setting or a bad value stops the run with a message that names the setting. The styling was checked with Mermaid 12.3.0, but GitHub draws the chart with its own version, so an option may look different there.
 
