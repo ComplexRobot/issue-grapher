@@ -10,7 +10,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).with_name('config.json')
 MARKER = '<!-- task-graph:generated -->'
 EMPTY_BODY = MARKER + '\nNo task issues yet'
 MAX_DIAGRAM = 50000
@@ -83,7 +82,7 @@ TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), 'a non-empty string')
 FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
         'font names such as Arial, Helvetica: letters, digits and spaces, split by commas')
 
-# Every setting, in config.json order: (key, default, allowed, emit).
+# Every setting, in the order of a full config file: (key, default, allowed, emit).
 # `*` is each status; its default is one value for all or a {status: value} dict.
 # `allowed` is a tuple of choices, a {choice: Mermaid text} dict, or a (check, description) pair.
 # `emit` is 'front <yaml path>: <text>' (front matter), 'css <text>' (the status's classDef),
@@ -238,8 +237,11 @@ class Fail(Exception):
 
 # ---------- config ----------
 
-def load_config(path=CONFIG_PATH):
-    """Read config.json (absent file means all defaults) and validate it."""
+def load_config(path=None):
+    """Read the named config file (absent file means all defaults) and validate it; with no
+    file named, the OPTIONS defaults."""
+    if path is None:
+        return validate_config({})
     try:
         raw = json.loads(Path(path).read_text(encoding='utf-8'))
     except FileNotFoundError:

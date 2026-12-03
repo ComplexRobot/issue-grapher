@@ -5,7 +5,7 @@ on:
     types: [opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled]
   workflow_dispatch:
   push:
-    paths: [".github/task-graph/**"]
+    paths: ["render.py"]
 
 permissions:
   issues: read
@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: python3 .github/task-graph/render.py
+      - run: python3 render.py
         env:
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_TOKEN: ${{ secrets.TASK_GRAPH_TOKEN }}
