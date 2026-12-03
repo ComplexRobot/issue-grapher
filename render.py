@@ -329,11 +329,10 @@ def validate_config(*layers):
     """Merge each layer over DEFAULTS in turn, field by field (a list is replaced whole), and
     reject unknown keys and bad values, naming the source. A layer is a (source, raw) pair, or
     a bare raw value from the config input."""
-    config, names, setters = DEFAULTS, [], {}
-    for layer in layers:
+    config, setters = DEFAULTS, {}  # setters: arrows key -> (index, source) of its last layer
+    for index, layer in enumerate(layers):
         source, raw = layer if isinstance(layer, tuple) else (INLINE, layer)
         config = merge(config, raw, '', source)
-        names.append(source)
         for key, _, allowed, _ in settings():
             value = lookup(config, key)
             if isinstance(allowed, tuple) and callable(allowed[0]):
@@ -342,20 +341,21 @@ def validate_config(*layers):
             elif not any(type(value) is type(choice) and value == choice for choice in allowed):
                 bad(key, value, ', '.join(c if isinstance(c, str) else json.dumps(c)
                                           for c in allowed), source)
-        setters.update(dict.fromkeys(raw.get('arrows', {}), len(names) - 1))
-    # Checked on the merged settings: the width and the arrow style may come from two sources;
-    # the error names the later one.
+        setters.update(dict.fromkeys(raw.get('arrows', {}), (index, source)))
+    # Checked on the merged settings: the width and the thick style may come from two sources;
+    # the error names the later one. No default is thick, so a thick key has a setter.
     arrows = config['arrows']
     if arrows['width'] is not None and 'thick' in (arrows['style'], arrows['from_external']):
-        later = max(setters.get(k, 0) for k in ('width', 'style', 'from_external'))
-        raise Fail(f'{names[later]}: "arrows.width" is {json.dumps(arrows["width"])}, but a thick '
+        later = max(setters[k] for k in ('width', 'style', 'from_external')
+                    if k == 'width' or arrows[k] == 'thick')[1]
+        raise Fail(f'{later}: "arrows.width" is {json.dumps(arrows["width"])}, but a thick '
                    'arrow is chosen (arrows.style or arrows.from_external); a set width makes '
                    'thick arrows that width too, so set "arrows.width" to null or choose '
                    'another arrow style')
     return config
 
 
-def merge(defaults, raw, prefix, source=INLINE):
+def merge(defaults, raw, prefix, source):
     """Return `defaults` overlaid with `raw`, keeping each key `raw` leaves out."""
     if not isinstance(raw, dict):
         bad(prefix.rstrip('.') or '(top level)', raw, 'a JSON object', source)
@@ -368,7 +368,7 @@ def merge(defaults, raw, prefix, source=INLINE):
             for key, default in defaults.items()}
 
 
-def bad(key, value, allowed, source=INLINE):
+def bad(key, value, allowed, source):
     """Raise a config error naming the source, the key, the bad value and what is allowed."""
     raise Fail(f'{source}: bad value {json.dumps(value)} for "{key}"; allowed: {allowed}')
 
@@ -663,7 +663,8 @@ class Api:
         self.write_token = (environ.get('TASK_GRAPH_TOKEN') or '').strip()
         repository = environ.get('GITHUB_REPOSITORY', '')
         if not self.token:
-            raise Fail('GITHUB_TOKEN is not set')
+            raise Fail('no token to read with: set the read-token input, or GITHUB_TOKEN on the '
+                       'command line')
         if repository.count('/') != 1 or not all(repository.split('/')):
             raise Fail('GITHUB_REPOSITORY must be set as owner/repo')
         self.owner, self.name = repository.split('/')
@@ -672,7 +673,8 @@ class Api:
 
     def query(self, op, document, write=False, **variables):
         """Run one GraphQL document, with TASK_GRAPH_TOKEN when `write`; fail, naming `op`, when
-        that is not set, on HTTP errors or on an `errors` array."""
+        that is not set, on HTTP errors or on an `errors` array, adding which token GitHub
+        refused when it refused one."""
         if write and not self.write_token:
             raise Fail(f'{op}: no token to write with. The workflow token cannot edit a '
                        "discussion: set the action's token input to one that can, see the README.")
@@ -680,12 +682,16 @@ class Api:
             response = transport(self.url, self.write_token if write else self.token,
                                  {'query': document, 'variables': variables})
         except Fail as error:
-            raise Fail(f'{op}: {error}') from None
+            refused = str(error).endswith(('HTTP 401', 'HTTP 403'))
+            raise Fail(f'{op}: {error}' + refusal(op, write, refused)) from None
         if not isinstance(response, dict):
             raise Fail(f'{op}: GitHub GraphQL returned a response that is not a JSON object')
         if response.get('errors'):
-            messages = [error_text(e) for e in response['errors']]
-            raise Fail(f'{op}: GitHub GraphQL errors: ' + '; '.join(messages))
+            errors = response['errors']
+            refused = any(isinstance(e, dict) and (e.get('type') in REFUSED_TYPES or str(
+                e.get('message')).startswith('Resource not accessible')) for e in errors)
+            raise Fail(f'{op}: GitHub GraphQL errors: ' + '; '.join(map(error_text, errors))
+                       + refusal(op, write, refused))
         if not isinstance(response.get('data'), dict):
             raise Fail(f'{op}: GitHub GraphQL returned no data')
         return response['data']
@@ -696,6 +702,22 @@ class Api:
         if not data.get('repository'):
             raise Fail(f'repository {self.owner}/{self.name} not found')
         return data['repository']
+
+
+REFUSED_TYPES = ('FORBIDDEN', 'INSUFFICIENT_SCOPES')  # GraphQL error types of a refused token
+
+
+def refusal(op, write, refused):
+    """The sentence added to a call's error when GitHub refused its token: whose and what it
+    needs (a token itself is never printed)."""
+    if not refused:
+        return ''
+    if write:
+        return ('. GitHub refused the token from the token input (TASK_GRAPH_TOKEN on the '
+                'command line): it needs Discussions read and write on this repo')
+    return ('. GitHub refused the token from the read-token input (GITHUB_TOKEN on the command '
+            'line): it needs read access to issues'
+            + (', discussions and contents' if op == 'config file query' else ' and discussions'))
 
 
 def error_text(error):
