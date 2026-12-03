@@ -21,6 +21,11 @@ HOME_URL = 'https://github.com/ComplexRobot/issue-grapher'  # the tool's own rep
 # A size guard's hint when no setting can shrink the output any more.
 TOO_BIG = ('The graph is too big for one post; reduce the task list, for example by closing or '
            'unlabeling tasks.')
+# The settings that shorten the text in every box, as (hint step, change): a size guard offers
+# each whose change shortens the current diagram.
+BOX_STEPS = (('set show_repo to false', {'show_repo': False}), ('lower repo_max', {'repo_max': 1}),
+             ('set show_numbers to false', {'show_numbers': False}),
+             ('set show_status to false', {'show_status': False}))
 
 # Default status word colour per status: CSS names close to GitHub's colours for issue states,
 # picked by eye on the neo-dark theme's box (#2a2020).
@@ -385,9 +390,11 @@ def render(issues, config):
     done = ['set show_done to false'] if config['show_done'] and closed else []
     titles = ['lower title_max'] if config['title_max'] > 1 and any(
         len(item['title']) > 1 for item, _ in nodes.values()) else []
+    boxes = lambda: [step for step, change in BOX_STEPS if nodes and len(diagram_text(
+        nodes, edges, repo, config | change)) < len(diagram_text(nodes, edges, repo, config))]
     if len(edges) > MAX_EDGES:
         raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}. ' + (
-            'Setting show_done to false leaves out done tasks and their arrows.'
+            'Setting show_done to false leaves out closed issues and their arrows.'
             if any(nodes[key][0]['state'] == 'CLOSED' for edge in edges for key in edge)
             else TOO_BIG))
     chart = 'Every task is done.'  # with show_done false, nothing is left to draw
@@ -395,7 +402,7 @@ def render(issues, config):
         diagram = diagram_text(nodes, edges, repo, config)
         if len(diagram) > MAX_DIAGRAM:
             raise Fail(f'diagram has {len(diagram)} characters, over the limit of {MAX_DIAGRAM}. '
-                       + hint(done + titles))
+                       + hint(done + titles + boxes()))
         repo_names = config['show_status'] and config['show_repo'] and any(key[0] for key in nodes)
         chart = ('```mermaid\n' + front_matter(config, repo_names, 'external' in closed) + diagram
                  + '```')
@@ -411,7 +418,8 @@ def render(issues, config):
     body = '\n\n'.join(block for block in blocks if block)
     if len(body) > MAX_BODY:
         raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}. '
-                   + hint(done + ['leave tables out of page.tables'] * bool(blocks[1]) + titles))
+                   + hint(done + ['leave tables out of page.tables'] * bool(blocks[1]) + titles
+                        + boxes()))
     return body
 
 
