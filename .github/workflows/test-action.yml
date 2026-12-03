@@ -3,6 +3,12 @@ name: Test the action
 # Every use of the action here is a dry run with the workflow's own token: nothing is written
 # and no secret is used. A case that must fail runs with continue-on-error, and the next step
 # fails the job unless it did, so the run is green exactly when every case behaves as expected.
+#
+# The action shows a later step only its four outputs. To check what it prints, the summary it
+# fills and the body it draws, some steps also run render.py directly with the environment the
+# action gives it, pointing GITHUB_OUTPUT and GITHUB_STEP_SUMMARY at files of their own. Such a
+# run keeps its exit code instead of failing the step. Every check first passes on the real
+# files, then must find the fault in copies broken on purpose, so a check that cannot fail fails.
 
 on:
   workflow_dispatch:
@@ -49,6 +55,145 @@ jobs:
           [ "$CHANGED" = false ] || { echo "::error title=S8::changed is '$CHANGED', not false"; exit 1; }
           [ -z "$NUMBER" ] || { echo "::error title=S8::discussion-number is '$NUMBER', not empty"; exit 1; }
           [ -z "$URL" ] || { echo "::error title=S8::discussion-url is '$URL', not empty"; exit 1; }
+      - name: S1 run the script directly, keeping what it prints
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s1"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          code=0
+          GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      # A dry run prints three stage lines, the body and the closing line, each print ending in
+      # one LF: the body is everything between the third line and the closing line.
+      - name: S1 the printed lines, outputs and summary have the documented form
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" - "$RUNNER_TEMP/s1" <<'EOF'
+          import re, sys
+          d = sys.argv[1]
+          MARKER, DONE = '<!-- task-graph:generated -->', 'Done. Dry run, nothing written.'
+          def counted(one, many):  # '1 box' or '<n> boxes', never '1 boxes' or '2 box'
+              return rf'(?:1 {one}|(?:0|[2-9]|[1-9][0-9]+) {many})'
+          STAGES = ['config: defaults',
+                    rf'issues: {counted("task", "tasks")}, '
+                    rf'{counted("outside issue", "outside issues")}, {counted("link", "links")}',
+                    rf'graph: {counted("box", "boxes")}, {counted("arrow", "arrows")}']
+          DRY_OUTPUTS = 'result=dry-run\nchanged=false\ndiscussion-number=\ndiscussion-url=\n'
+
+          def problems(stdout, stderr, code, output, summary):
+              lines = stdout.split('\n')
+              if len(lines) < 6 or lines[-2:] != [DONE, '']:
+                  return [f'stdout does not end with the line {DONE!r}']
+              found = [f'stage line {line!r} does not match {stage!r}'
+                       for line, stage in zip(lines[:3], STAGES) if not re.fullmatch(stage, line)]
+              body = '\n'.join(lines[3:-2])
+              if not body.startswith(MARKER + '\n'):
+                  found.append('the body does not start with the marker line')
+              chart = re.search(r'^```mermaid\n.*?^```$', body, re.S | re.M)
+              if not summary.startswith(f'{DONE}\n\n```mermaid\n'):
+                  found.append('the summary does not open with the closing line and a Mermaid fence')
+              if not chart or summary != f'{DONE}\n\n{chart[0]}\n':
+                  found.append("the summary's Mermaid block is not the body's")
+              if output != DRY_OUTPUTS:
+                  found.append(f'the outputs are {output!r}, not {DRY_OUTPUTS!r}')
+              if stderr or code != '0\n':
+                  found.append(f'exit code {code.strip()}, stderr {stderr!r}')
+              return found
+
+          real = {n: open(f'{d}/{n}', encoding='utf-8', newline='').read()
+                  for n in ('stdout', 'stderr', 'code', 'output', 'summary')}
+          found = problems(**real)
+          for line in found:
+              print(f'::error title=S1::{line}')
+          lines = real['stdout'].split('\n')
+          broken = {  # each must be caught
+              'no closing line': dict(stdout=real['stdout'].replace(DONE, 'Done.')),
+              'wrong plural': dict(stdout='\n'.join(lines[:2] + ['graph: 2 box, 1 arrows'] + lines[3:])),
+              'no marker line': dict(stdout=real['stdout'].replace(MARKER, 'MARKER')),
+              'summary without the fence': dict(summary=real['summary'].replace('```mermaid', '```')),
+              'summary in CRLF': dict(summary=real['summary'].replace('\n', '\r\n')),
+              'outputs of a real run': dict(output=real['output'].replace('dry-run', 'created')),
+              'failed run': dict(code='1\n', stderr='error: x\n'),
+          }
+          missed = [name for name, change in broken.items() if not problems(**{**real, **change})]
+          for name in missed:
+              print(f'::error title=S1 self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
+      - name: S1 the printed body equals the live discussion's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s1"
+          owner=${GITHUB_REPOSITORY%/*} name=${GITHUB_REPOSITORY#*/}
+          category=$(gh api graphql -f owner="$owner" -f name="$name" -f query='
+            query($owner: String!, $name: String!) {
+              repository(owner: $owner, name: $name) {
+                discussionCategories(first: 100) { nodes { id name } }
+              }
+            }' --jq '.data.repository.discussionCategories.nodes[] | select(.name == "Announcements") | .id')
+          [ -n "$category" ] || { echo '::error title=S1::no Announcements category'; exit 1; }
+          gh api graphql --paginate -f owner="$owner" -f name="$name" -f categoryId="$category" -f query='
+            query($owner: String!, $name: String!, $categoryId: ID!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                discussions(first: 100, after: $endCursor, categoryId: $categoryId,
+                            orderBy: {field: CREATED_AT, direction: ASC}) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { number closed body }
+                }
+              }
+            }' > "$d/discussions.json"
+          "$python" - "$d" <<'EOF'
+          import difflib, json, sys
+          d = sys.argv[1]
+          MARKER, DONE = '<!-- task-graph:generated -->', 'Done. Dry run, nothing written.'
+
+          def live_body(text):
+              """The body render.py finds: in the first page with one, the lowest-numbered open
+              discussion whose body starts with the marker. gh prints one JSON object per page."""
+              decoder, at, pages = json.JSONDecoder(), 0, []
+              while text[at:].strip():
+                  page, at = decoder.raw_decode(text, len(text) - len(text[at:].lstrip()))
+                  pages.append(page)
+              for page in pages:
+                  nodes = page['data']['repository']['discussions']['nodes']
+                  found = [n for n in nodes if not n['closed'] and n['body'].startswith(MARKER)]
+                  if found:
+                      return min(found, key=lambda n: n['number'])['body']
+              return None
+
+          def same(printed, live):  # byte for byte once CRLF line ends are LF
+              return printed.encode() == live.replace('\r\n', '\n').encode()
+
+          lines = open(f'{d}/stdout', encoding='utf-8', newline='').read().split('\n')
+          printed = '\n'.join(lines[3:-2]) if lines[-2:] == [DONE, ''] else None
+          live = live_body(open(f'{d}/discussions.json', encoding='utf-8').read())
+          if printed is None or live is None:
+              print('::error title=S1::' + ('no printed body' if printed is None
+                                            else 'no live discussion with the marker'))
+              sys.exit(1)
+          print(f'printed body: {len(printed.encode())} bytes, live body: {len(live.encode())} bytes')
+          ok = same(printed, live)
+          if not ok:
+              print('::error title=S1::the printed body differs from the live discussion')
+              for line in difflib.unified_diff(live.replace('\r\n', '\n').split('\n'),
+                                               printed.split('\n'), 'live', 'printed', lineterm=''):
+                  print('| ' + line)
+          checks = {  # (live body as changed, whether it must still count as the same)
+              'CRLF line ends count as the same': (printed.replace('\n', '\r\n'), True),
+              'an extra trailing LF counts as different': (printed + '\n', False),
+              'one changed character counts as different': (printed[:-1] + chr(ord(printed[-1]) ^ 1), False),
+          }
+          wrong = [name for name, (body, want) in checks.items() if same(printed, body) != want]
+          for name in wrong:
+              print(f'::error title=S1 self-test::not true: {name}')
+          sys.exit(0 if ok and not wrong else 1)
+          EOF
 
   inline-config:
     name: S2 inline config
@@ -140,6 +285,64 @@ jobs:
           OUTCOME: ${{ steps.s7.outcome }}
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S7::the step should fail, its outcome was $OUTCOME"; exit 1; }
+      - name: S6 S7 the error names the field or the path, with an annotation and no outputs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          run() {  # render.py as the action runs it; keeps stdout, stderr, exit code and files in $1
+            local d="$RUNNER_TEMP/$1" code=0
+            mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+            GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+              "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+            echo "$code" > "$d/code"
+          }
+          TASK_GRAPH_CONFIG='{ "direction": "sideways" }' run s6
+          TASK_GRAPH_CONFIG_FILE=.github/no-such-config.json run s7
+          "$python" - "$RUNNER_TEMP" <<'EOF'
+          import sys
+          ANNOTATION = '::error title=Task graph::'
+          NAMES = {'s6': ['"direction"', '"sideways"', 'config input'],
+                   's7': ['.github/no-such-config.json']}
+
+          def problems(names, stdout, stderr, code, output, summary):
+              """A failed run: exit code 1, no outputs, one annotation on stdout naming `names`,
+              and the same message after `error: ` on stderr and in the summary."""
+              found = [] if code == '1\n' else [f'exit code {code.strip()}, not 1']
+              if output:
+                  found.append(f'outputs were set: {output!r}')
+              notes = [line for line in stdout.split('\n') if line.startswith(ANNOTATION)]
+              if len(notes) != 1:
+                  return found + [f'{len(notes)} annotation lines on stdout, not 1']
+              message = notes[0][len(ANNOTATION):]
+              print(f'| {message}')
+              found += [f'the error does not name {name}' for name in names if name not in message]
+              if stderr != f'error: {message}\n' or summary != f'error: {message}\n':
+                  found.append('stderr or the summary is not the error line')
+              return found
+
+          failed = False
+          for case, names in NAMES.items():
+              real = {n: open(f'{sys.argv[1]}/{case}/{n}', encoding='utf-8', newline='').read()
+                      for n in ('stdout', 'stderr', 'code', 'output', 'summary')}
+              found = problems(names, **real)
+              for line in found:
+                  print(f'::error title={case.upper()}::{line}')
+              other = NAMES['s7' if case == 's6' else 's6']
+              broken = {  # each must be caught
+                  'an error naming something else': (other, {}),
+                  'no annotation': (names, dict(stdout='')),
+                  'exit code 0': (names, dict(code='0\n')),
+                  'outputs set': (names, dict(output='result=dry-run\n')),
+                  'no error in the summary': (names, dict(summary='')),
+              }
+              missed = [n for n, (want, change) in broken.items() if not problems(want, **{**real, **change})]
+              for name in missed:
+                  print(f'::error title={case.upper()} self-test::the check misses: {name}')
+              failed = failed or bool(found or missed)
+          sys.exit(1 if failed else 0)
+          EOF
 
   systems:
     name: S9 ${{ matrix.os }} with its own Python
@@ -169,6 +372,132 @@ jobs:
           RESULT: ${{ steps.s9.outputs.result }}
         run: |
           [ "$RESULT" = dry-run ] || { echo "::error title=S9::result is '$RESULT', not dry-run"; exit 1; }
+      # The sample issues have ASCII titles only, so a stub API on this runner serves two tasks
+      # with titles outside Latin-1 and an emoji, and the config input names a task label that
+      # is just as foreign; the label comes back in the body's note. Expected text is written as
+      # \u escapes, so the check compares UTF-8 bytes, not how a console shows them.
+      - name: S9 run the script against a stub API serving non-ASCII titles
+        env:
+          TASK_GRAPH_CONFIG: '{"labels": {"task": "задача → 東京 😀"}}'
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s9"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          cat > "$d/s9.py" <<'EOF'
+          """`serve DIR`: answer one GraphQL request on 127.0.0.1, keeping it in DIR/request.json.
+          `check DIR`: check the files of the run against that stub."""
+          import io, json, os, re, shutil, sys
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          TITLES = ['Gr\u00fc\u00dfe \u2192 \u6771\u4eac \U0001F600',
+                    '\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u2713 \U0001F680']
+          LABEL = '\u0437\u0430\u0434\u0430\u0447\u0430 \u2192 \u6771\u4eac \U0001F600'
+          STAGES = ['config: defaults, config input (1 setting)',
+                    'issues: 2 tasks, 0 outside issues, 1 link', 'graph: 2 boxes, 1 arrow']
+          DONE = 'Done. Dry run, nothing written.'
+          DRY_OUTPUTS = b'result=dry-run\nchanged=false\ndiscussion-number=\ndiscussion-url=\n'
+          d = sys.argv[2]
+
+          def item(number):
+              return {'number': number, 'title': TITLES[number - 1], 'state': 'OPEN',
+                      'url': f'https://github.com/octo/stub/issues/{number}', 'stateReason': None}
+
+          def issue(number, blockers):
+              return {**item(number), 'id': f'I{number}', 'labels': {'nodes': [{'name': 'task'}]},
+                      'blockedBy': {'pageInfo': {'hasNextPage': False, 'endCursor': None},
+                                    'nodes': blockers}}
+
+          class Stub(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  request = self.rfile.read(int(self.headers['Content-Length']))
+                  with open(f'{d}/request.json', 'wb') as file:
+                      shutil.copyfileobj(io.BytesIO(request), file)
+                  blocker = {**item(1), 'repository': {'nameWithOwner': 'octo/stub'}}
+                  data = {'data': {'repository': {'nameWithOwner': 'octo/stub', 'issues': {
+                      'pageInfo': {'hasNextPage': False, 'endCursor': None},
+                      'nodes': [issue(1, []), issue(2, [blocker])]}}}}
+                  answer = json.dumps(data).encode()  # \u escapes: the wire is ASCII
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(answer)))
+                  self.end_headers()
+                  shutil.copyfileobj(io.BytesIO(answer), self.wfile)
+
+          def problems(files):
+              """Every file is UTF-8 with LF line ends; the titles and the label come through."""
+              found = []
+              for name, data in files.items():
+                  if b'\r' in data:
+                      found.append(f'{name} has a CR')
+                  try:
+                      data.decode('utf-8')
+                  except UnicodeDecodeError as error:
+                      found.append(f'{name} is not UTF-8: {error}')
+              stdout, summary = files['stdout'], files['summary']
+              for title in TITLES:  # in the chart and in a table
+                  if stdout.count(title.encode()) < 2:
+                      found.append(f'stdout does not have {ascii(title)} twice')
+                  if title.encode() not in summary:
+                      found.append(f'the summary does not have {ascii(title)}')
+              if f'labelled "{LABEL}"'.encode() not in stdout:
+                  found.append(f'the note does not name the label {ascii(LABEL)}')
+              lines = stdout.split(b'\n')
+              if [line.decode('utf-8', 'replace') for line in lines[:3] + lines[-2:]] != STAGES + [DONE, '']:
+                  found.append(f'the printed lines are not {STAGES + [DONE]}')
+              sent = json.loads(files['request.json'])['variables']['label']
+              if sent != LABEL:
+                  found.append(f'the API was asked for label {ascii(sent)}, not {ascii(LABEL)}')
+              if files['output'] != DRY_OUTPUTS or files['stderr'] or files['code'] != b'0\n':
+                  found.append('the run did not end as a dry run with no error')
+              return found
+
+          if sys.argv[1] == 'serve':
+              server = HTTPServer(('127.0.0.1', 0), Stub)
+              server.timeout = 60
+              with open(f'{d}/port.tmp', 'w') as file:
+                  print(server.server_port, end='', file=file)
+              os.replace(f'{d}/port.tmp', f'{d}/port')
+              server.handle_request()
+          else:
+              sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
+              real = {}
+              for name in ('stdout', 'stderr', 'code', 'output', 'summary', 'request.json'):
+                  with open(f'{d}/{name}', 'rb') as file:
+                      real[name] = file.read()
+              found = problems(real)
+              for line in found:
+                  print(f'::error title=S9::{line}')
+              cp1252 = lambda data: data.decode('utf-8').encode('cp1252', 'replace')
+              mangled = LABEL.encode().decode('cp1252', 'replace')
+              broken = {  # each must be caught
+                  'stdout through a cp1252 console': dict(stdout=cp1252(real['stdout'])),
+                  'stdout in CRLF': dict(stdout=real['stdout'].replace(b'\n', b'\r\n')),
+                  'summary without its emoji': dict(summary=real['summary'].replace('\U0001F600'.encode(), b'?')),
+                  'summary not UTF-8': dict(summary=real['summary'] + b'\xff'),
+                  'output in CRLF': dict(output=DRY_OUTPUTS.replace(b'\n', b'\r\n')),
+                  'label mangled on the way in': {'request.json': json.dumps(
+                      {'variables': {'label': mangled}}).encode()},
+              }
+              missed = [name for name, change in broken.items() if not problems({**real, **change})]
+              for name in missed:
+                  print(f'::error title=S9 self-test::the check misses: {name}')
+              sys.exit(1 if found or missed else 0)
+          EOF
+          "$python" "$d/s9.py" serve "$d" &
+          stub=$!
+          for _ in $(seq 100); do [ -s "$d/port" ] && break; sleep 0.2; done
+          [ -s "$d/port" ] || { echo '::error title=S9::the stub API did not start'; exit 1; }
+          code=0
+          GITHUB_TOKEN=stub GITHUB_GRAPHQL_URL="http://127.0.0.1:$(cat "$d/port")/graphql" \
+            GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          kill "$stub" 2>/dev/null || true
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S9 non-ASCII text is intact UTF-8, and every line ends in LF
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" "$RUNNER_TEMP/s9/s9.py" check "$RUNNER_TEMP/s9"
 
   python-versions:
     name: S10 Python ${{ matrix.python }} on ${{ matrix.os }}
