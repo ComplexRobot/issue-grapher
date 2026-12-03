@@ -48,7 +48,7 @@ flowchart TB
 
 issue-grapher is a GitHub Action, a ready-made step for a workflow that GitHub runs for you.
 
-It draws your repo's issues labeled `task` as a chart in one Discussion, a forum-style page in your repo. It redraws when an issue is opened, edited, closed, reopened, deleted, moved or relabeled.
+It draws your repo's issues labeled `task` as a chart in one Discussion, a forum-style page in your repo. It redraws after most changes to an issue.
 
 - Each box is an issue. Each arrow points to the issue it holds up.
 - Issues outside the task list have dashed boxes and dotted arrows.
@@ -198,12 +198,6 @@ It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, 
 It needs bash on the runner. GitHub's own runners have it. In a job container, install bash and Python first, for example `apk add bash python3` on Alpine.
 
 Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the action cannot write.
-
-<details><summary>Stay on one exact version</summary>
-
-Replace `v1` with a full commit SHA from [the commit list](../../commits/main).
-
-</details>
 
 ## Day to day
 
