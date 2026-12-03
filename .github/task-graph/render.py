@@ -18,15 +18,11 @@ MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
 
-# Default box colours per status (fill, border, text): CSS names, muted for a dark page.
-PALETTE = {
-    'done': ('darkolivegreen', 'palegreen', 'honeydew'),
-    'in_progress': ('saddlebrown', 'goldenrod', 'cornsilk'),
-    'ready': ('midnightblue', 'cornflowerblue', 'aliceblue'),
-    'blocked': ('maroon', 'lightcoral', 'mistyrose'),
-    'external': ('dimgray', 'gainsboro', 'white'),
-}
-STATUSES = tuple(PALETTE)
+# Default status word colour per status: the CSS names nearest GitHub's colours for issue states
+# that reach 4.5:1 on the neo theme's white box.
+STATUS_COLORS = {'done': 'darkorchid', 'in_progress': 'saddlebrown', 'ready': 'darkgreen',
+                 'blocked': 'crimson', 'external': 'dimgray'}
+STATUSES = tuple(STATUS_COLORS)
 THEMES = ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
           'redux', 'redux-dark', 'redux-color', 'redux-dark-color')
 # Shape name -> Mermaid brackets; the label goes in the middle.
@@ -70,13 +66,13 @@ FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
 # `{}` takes the value or its Mermaid text, `*` the status, and null or empty text adds nothing.
 # Rows without `emit` are read where they are used.
 OPTIONS = (
-    ('theme', 'redux-dark', THEMES, 'front theme: {}'),
+    ('theme', 'neo', THEMES, 'front theme: {}'),
     ('look', 'neo', ('classic', 'handDrawn', 'neo'), 'front look: {}'),
     ('layout', 'dagre', ('dagre', 'elk'), 'front layout: {}'),
     ('direction', 'LR', ('LR', 'RL', 'TB', 'BT'), None),
     ('curve', 'basis', ('basis', 'linear', 'step', 'stepAfter', 'monotoneX'),
      'front flowchart.curve: {}'),
-    ('font_family', None, or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
+    ('font_family', 'Georgia, Arial', or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
     ('font_size', None, or_null(number(8, 40)), 'front themeVariables.fontSize: {}px'),
     ('show_status', True, (False, True), None),
     ('show_numbers', False, (False, True), None),
@@ -86,11 +82,11 @@ OPTIONS = (
     ('labels.in_progress', 'in-progress', TEXT, None),
     ('discussion.category', 'Announcements', TEXT, None),
     ('discussion.title', 'Task graph', TEXT, None),
-    ('styles.*.fill', {s: c[0] for s, c in PALETTE.items()}, COLOUR, 'css fill:{}'),
-    ('styles.*.border', {s: c[1] for s, c in PALETTE.items()}, COLOUR, 'css stroke:{}'),
-    ('styles.*.text', {s: c[2] for s, c in PALETTE.items()}, COLOUR, 'css color:{}'),
+    ('styles.*.fill', None, or_null(COLOUR), 'css fill:{}'),
+    ('styles.*.border', None, or_null(COLOUR), 'css stroke:{}'),
+    ('styles.*.text', None, or_null(COLOUR), 'css color:{}'),
     # `.node.<status>` would miss the handDrawn look, whose boxes have class rough-node.
-    ('styles.*.status_color', {s: c[1] for s, c in PALETTE.items()}, or_null(COLOUR),
+    ('styles.*.status_color', STATUS_COLORS, or_null(COLOUR),
      'theme .* .nodeLabel strong {{color: {} !important}}'),
     ('styles.*.shape', dict.fromkeys(STATUSES, 'pill') | {'external': 'rounded'}, SHAPES, None),
     ('styles.*.border_width', 2, or_null(number(1, 10)), 'css stroke-width:{}px'),
@@ -438,7 +434,9 @@ def diagram_text(nodes, edges, repo, config):
     for key in keys:
         lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
     for name in STATUSES:
-        lines.append(f'  classDef {name} ' + ','.join(emitted(config, 'css', name)))
+        css = emitted(config, 'css', name)
+        if css:  # an empty classDef is a syntax error; the class works without one
+            lines.append(f'  classDef {name} ' + ','.join(css))
     for name in STATUSES:
         members = [ids[k] for k in keys if nodes[k][1] == name]
         if members:

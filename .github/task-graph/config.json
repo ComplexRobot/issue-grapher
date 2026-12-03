@@ -1,10 +1,10 @@
 {
-  "theme": "redux-dark",
+  "theme": "neo",
   "look": "neo",
   "layout": "dagre",
   "direction": "LR",
   "curve": "basis",
-  "font_family": null,
+  "font_family": "Georgia, Arial",
   "font_size": null,
   "show_status": true,
   "show_numbers": false,
@@ -14,23 +14,23 @@
   "discussion": { "category": "Announcements", "title": "Task graph" },
   "styles": {
     "done": {
-      "fill": "darkolivegreen", "border": "palegreen", "text": "honeydew", "status_color": "palegreen",
+      "fill": null, "border": null, "text": null, "status_color": "darkorchid",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "in_progress": {
-      "fill": "saddlebrown", "border": "goldenrod", "text": "cornsilk", "status_color": "goldenrod",
+      "fill": null, "border": null, "text": null, "status_color": "saddlebrown",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "ready": {
-      "fill": "midnightblue", "border": "cornflowerblue", "text": "aliceblue", "status_color": "cornflowerblue",
+      "fill": null, "border": null, "text": null, "status_color": "darkgreen",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "blocked": {
-      "fill": "maroon", "border": "lightcoral", "text": "mistyrose", "status_color": "lightcoral",
+      "fill": null, "border": null, "text": null, "status_color": "crimson",
       "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
     },
     "external": {
-      "fill": "dimgray", "border": "gainsboro", "text": "white", "status_color": "gainsboro",
+      "fill": null, "border": null, "text": null, "status_color": "dimgray",
       "shape": "rounded", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
     }
   },
