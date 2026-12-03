@@ -1,8 +1,8 @@
 {
-  "theme": "neo-dark",
+  "theme": "redux-dark",
   "look": "neo",
   "layout": "dagre",
-  "direction": "LR",
+  "direction": "TB",
   "curve": "basis",
   "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
@@ -15,23 +15,23 @@
   "styles": {
     "done": {
       "fill": null, "border": "lightslategray", "text": null, "status_color": "mediumpurple",
-      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+      "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false
     },
     "in_progress": {
       "fill": null, "border": "lightslategray", "text": null, "status_color": "goldenrod",
-      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+      "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false
     },
     "ready": {
       "fill": null, "border": "lightslategray", "text": null, "status_color": "forestgreen",
-      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+      "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false
     },
     "blocked": {
       "fill": null, "border": "lightslategray", "text": null, "status_color": "firebrick",
-      "shape": "pill", "border_width": 2, "border_style": "solid", "bold": false, "italic": false
+      "shape": "rounded", "border_width": null, "border_style": "solid", "bold": false, "italic": false
     },
     "external": {
       "fill": null, "border": "lightslategray", "text": null, "status_color": "darkgray",
-      "shape": "rounded", "border_width": 2, "border_style": "dashed", "bold": false, "italic": false
+      "shape": "rounded", "border_width": null, "border_style": "dashed", "bold": false, "italic": false
     }
   },
   "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" }

@@ -68,10 +68,10 @@ FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
 # `{}` takes the value or its Mermaid text, `*` the status, and null or empty text adds nothing.
 # Rows without `emit` are read where they are used.
 OPTIONS = (
-    ('theme', 'neo-dark', THEMES, 'front theme: {}'),
+    ('theme', 'redux-dark', THEMES, 'front theme: {}'),
     ('look', 'neo', ('classic', 'handDrawn', 'neo'), 'front look: {}'),
     ('layout', 'dagre', ('dagre', 'elk'), 'front layout: {}'),
-    ('direction', 'LR', ('LR', 'RL', 'TB', 'BT'), None),
+    ('direction', 'TB', ('LR', 'RL', 'TB', 'BT'), None),
     ('curve', 'basis', ('basis', 'linear', 'step', 'stepAfter', 'monotoneX'),
      'front flowchart.curve: {}'),
     ('font_family', 'Recursive, Georgia, Arial', or_null(FONT), 'front themeVariables.fontFamily: "{}"'),
@@ -90,8 +90,8 @@ OPTIONS = (
     # `.node.<status>` would miss the handDrawn look, whose boxes have class rough-node.
     ('styles.*.status_color', STATUS_COLORS, or_null(COLOUR),
      'theme .* .nodeLabel strong {{color: {} !important}}'),
-    ('styles.*.shape', dict.fromkeys(STATUSES, 'pill') | {'external': 'rounded'}, SHAPES, None),
-    ('styles.*.border_width', 2, or_null(number(1, 10)), 'css stroke-width:{}px'),
+    ('styles.*.shape', 'rounded', SHAPES, None),
+    ('styles.*.border_width', None, or_null(number(1, 10)), 'css stroke-width:{}px'),
     ('styles.*.border_style', dict.fromkeys(STATUSES, 'solid') | {'external': 'dashed'},
      {'solid': '', 'dashed': 'stroke-dasharray:5 5'}, 'css {}'),
     ('styles.*.bold', False, {False: '', True: 'font-weight:bold'}, 'css {}'),

@@ -7,7 +7,7 @@ See it working in this repo: [the Live dependency graph discussion](../../discus
 ```mermaid
 ---
 config:
-  theme: neo-dark
+  theme: redux-dark
   look: neo
   layout: dagre
   flowchart:
@@ -16,15 +16,15 @@ config:
     fontFamily: "Recursive, Georgia, Arial"
   themeCSS: "a, a * {text-decoration: none !important} .nodeLabel, .nodeLabel * {color: inherit !important} .done .nodeLabel strong {color: mediumpurple !important} .in_progress .nodeLabel strong {color: goldenrod !important} .ready .nodeLabel strong {color: forestgreen !important} .blocked .nodeLabel strong {color: firebrick !important} .external .nodeLabel strong {color: darkgray !important}"
 ---
-flowchart LR
-  i2(["`Write design doc
-**done**`"])
-  i3(["`Set up CI pipeline
-**in-progress**`"])
-  i4(["`Build input parser
-**ready**`"])
-  i6(["`Add end#45;to#45;end tests
-**blocked**`"])
+flowchart TB
+  i2("`Write design doc
+**done**`")
+  i3("`Set up CI pipeline
+**in-progress**`")
+  i4("`Build input parser
+**ready**`")
+  i6("`Add end#45;to#45;end tests
+**blocked**`")
   x9("`Reserve package name on…
 **external**`")
   i2 --> i4
@@ -32,11 +32,11 @@ flowchart LR
   i4 --> i6
   x9 -.-> i6
   linkStyle default stroke:lightslategray
-  classDef done stroke:lightslategray,stroke-width:2px
-  classDef in_progress stroke:lightslategray,stroke-width:2px
-  classDef ready stroke:lightslategray,stroke-width:2px
-  classDef blocked stroke:lightslategray,stroke-width:2px
-  classDef external stroke:lightslategray,stroke-width:2px,stroke-dasharray:5 5
+  classDef done stroke:lightslategray
+  classDef in_progress stroke:lightslategray
+  classDef ready stroke:lightslategray
+  classDef blocked stroke:lightslategray
+  classDef external stroke:lightslategray,stroke-dasharray:5 5
   class i2 done
   class i3 in_progress
   class i4 ready
@@ -99,9 +99,9 @@ All settings live in `.github/task-graph/config.json`. Leave one out to use its 
 
 | Setting | Allowed values | Default |
 |---|---|---|
-| `theme` | the color scheme: `default`, `base`, `dark`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color` | `neo-dark` |
+| `theme` | the color scheme: `default`, `base`, `dark`, `forest`, `neutral`, `neo`, `neo-dark`, `redux`, `redux-dark`, `redux-color`, `redux-dark-color` | `redux-dark` |
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
-| `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `LR` |
+| `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `TB` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
 | `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
 | `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
@@ -134,8 +134,8 @@ Labels, category and title can be any text that is not empty.
 | Each `styles.<status>` | Allowed values | Default |
 |---|---|---|
 | `status_color` | the color of the status word, or `null` for the color of the title. It does nothing while `show_status` is `false` | ![mediumpurple](docs/swatches/mediumpurple.svg) mediumpurple for `done`, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod for `in_progress`, ![forestgreen](docs/swatches/forestgreen.svg) forestgreen for `ready`, ![firebrick](docs/swatches/firebrick.svg) firebrick for `blocked`, ![darkgray](docs/swatches/darkgray.svg) darkgray for `external` |
-| `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `rounded` for `external`, `pill` for the rest |
-| `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `2` |
+| `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `rounded` |
+| `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `null` |
 | `border_style` | `solid`, `dashed` | `dashed` for `external`, `solid` for the rest |
 | `bold`, `italic` | `true`, `false` | `false` |
 
