@@ -15,7 +15,7 @@ Only issues labelled `task` are tasks.
 | External | A blocker without the `task` label, or a blocker in another repository. Drawn with a dashed border by default |
 
 ## Output
-The graph is the Task graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it.
+The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it.
 
 ## Mark status
 Replace `N` and `BLOCKER_DB_ID`. gh fills in `{owner}/{repo}` from the checkout. In link commands `N` is the blocked issue. GraphQL `addBlockedBy` and `removeBlockedBy` do the same with `issueId` and `blockingIssueId` node ids.

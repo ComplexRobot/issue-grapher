@@ -2,7 +2,7 @@
 
 Turn your GitHub issues into a color-coded chart of what is done, what is next and what is stuck.
 
-See it working in this repo: [the Task graph discussion](../../discussions/1).
+See it working in this repo: [the Live dependency graph discussion](../../discussions/1).
 
 ```mermaid
 ---
@@ -73,7 +73,7 @@ An issue closed as "not planned" or as a duplicate is left off the chart, with i
 3. Create a fine-grained personal access token (a key that acts as your account) for your repo, with the permission **Discussions: Read and write**, from the repo owner's account. Save it as a repository secret (a password the workflow can read) named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions.
 
    A token with an expiry date stops working on that date, so put a new one in the secret before then.
-4. Last, add these three files to `main`, at the same paths. This starts the first run, which creates the `Task graph` discussion.
+4. Last, add these three files to `main`, at the same paths. This starts the first run, which creates the `Live dependency graph` discussion.
    - `.github/workflows/task-graph.yml`
    - `.github/task-graph/render.py`
    - `.github/task-graph/config.json`
@@ -124,7 +124,7 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `labels.task` | the label that marks a task | `task` |
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
-| `discussion.title` | the discussion's title, used only when it is first created | `Task graph` |
+| `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
 
 Viewers without Recursive see Georgia, then Arial, as each viewer gets the first font in the list that their browser has. Labels, category and title can be any text that is not empty.
 

@@ -83,7 +83,7 @@ OPTIONS = (
     ('labels.task', 'task', TEXT, None),
     ('labels.in_progress', 'in-progress', TEXT, None),
     ('discussion.category', 'Announcements', TEXT, None),
-    ('discussion.title', 'Task graph', TEXT, None),
+    ('discussion.title', 'Live dependency graph', TEXT, None),
     ('styles.*.fill', None, or_null(COLOUR), 'css fill:{}'),
     ('styles.*.border', None, or_null(COLOUR), 'css stroke:{}'),
     ('styles.*.text', None, or_null(COLOUR), 'css color:{}'),
@@ -178,7 +178,7 @@ query($owner: String!, $name: String!, $categoryId: ID!, $after: String) {
     discussions(first: 100, after: $after, categoryId: $categoryId,
                 orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
-      nodes { id number closed body }
+      nodes { id number closed title body }
     }
   }
 }
@@ -192,8 +192,8 @@ mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) 
 }
 '''
 UPDATE_MUTATION = '''
-mutation($discussionId: ID!, $body: String!) {
-  updateDiscussion(input: {discussionId: $discussionId, body: $body}) {
+mutation($discussionId: ID!, $title: String!, $body: String!) {
+  updateDiscussion(input: {discussionId: $discussionId, title: $title, body: $body}) {
     discussion { number }
   }
 }
@@ -604,10 +604,10 @@ def write_discussion(api, discussion, body):
                          repositoryId=repository['id'], categoryId=ids[0],
                          title=discussion['title'], body=body)
         return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
-    if same_body(found.get('body') or '', body):
+    if same_body(found.get('body') or '', body) and found.get('title') == discussion['title']:
         return f'unchanged discussion #{found["number"]}'
     data = api.query('updateDiscussion', UPDATE_MUTATION, write=True, discussionId=found['id'],
-                     body=body)
+                     title=discussion['title'], body=body)
     return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
 
 

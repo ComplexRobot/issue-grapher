@@ -11,7 +11,7 @@
   "number_on_own_line": false,
   "title_max": 25,
   "labels": { "task": "task", "in_progress": "in-progress" },
-  "discussion": { "category": "Announcements", "title": "Task graph" },
+  "discussion": { "category": "Announcements", "title": "Live dependency graph" },
   "styles": {
     "done": {
       "fill": null, "border": null, "text": null, "status_color": "orchid",
