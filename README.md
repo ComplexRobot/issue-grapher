@@ -105,7 +105,7 @@ To try the settings without editing a file, open the [settings playground](https
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `TB` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
-| `show_done` | `true` draws done issues, `false` leaves them and their arrows off the chart, which keeps a big chart small. The Done table still lists them | `true` |
+| `show_done` | `true` draws done tasks, `false` leaves them and their arrows off the chart, which keeps a big chart small. Done tasks then appear only in the Done table, if `done` is in `page.tables`, and a done issue that has no `task` label or lives in another repo is still drawn as an external issue | `true` |
 | `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
 | `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
 | `styles.ready` | the same, for ready issues | the same as `styles.done` |
