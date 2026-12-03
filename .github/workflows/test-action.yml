@@ -698,7 +698,8 @@ jobs:
         os: [ubuntu-latest, ubuntu-slim, ubuntu-26.04-arm, windows-latest, windows-11-arm, macos-latest, macos-26-intel]
         console: [utf-8]
         include:
-          # The narrowest console: the C locale and ASCII stdio, and on Windows UTF-8 mode off.
+          # The narrowest console: the C locale, ASCII stdio and UTF-8 mode off, so that Python
+          # also reads the environment, and the config input in it, as ASCII.
           - os: ubuntu-latest
             console: ascii
           - os: windows-latest
@@ -707,13 +708,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      # Through GITHUB_ENV, so the action and the direct runs below get it as well. Not yet
-      # PYTHONUTF8=0 on Linux: with LC_ALL=C it makes Python read the config input as ASCII.
+      # Through GITHUB_ENV, so the action and the direct runs below get it as well.
       - name: Narrow the console to ASCII
         if: matrix.console == 'ascii'
         run: |
-          printf '%s\n' LANG=C LC_ALL=C PYTHONIOENCODING=ascii >> "$GITHUB_ENV"
-          [ "$RUNNER_OS" != Windows ] || echo PYTHONUTF8=0 >> "$GITHUB_ENV"
+          printf '%s\n' LANG=C LC_ALL=C PYTHONIOENCODING=ascii PYTHONUTF8=0 >> "$GITHUB_ENV"
       - name: Show the Python the action will find
         run: |
           for name in python3 python; do
@@ -743,6 +742,7 @@ jobs:
         run: |
           if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
           d="$RUNNER_TEMP/s9"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          "$python" -c 'import sys; print("Python reads the environment as", sys.getfilesystemencoding())'
           cat > "$d/s9.py" <<'EOF'
           """`serve DIR`: answer one GraphQL request on 127.0.0.1, keeping it in DIR/request.json.
           `check DIR`: check the files of the run against that stub."""
@@ -1063,6 +1063,140 @@ jobs:
           RESULT: ${{ steps.s10.outputs.result }}
         run: |
           [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }
+      # S9's non-ASCII check, in the image's own locale: no LANG is set, so it is C, where Python
+      # 3.6 reads the environment, and the config input in it, as ASCII.
+      - name: S9 run the script against a stub API serving non-ASCII titles
+        if: matrix.error == null
+        env:
+          TASK_GRAPH_CONFIG: '{"labels": {"task": "задача → 東京 😀"}}'
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s9"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          "$python" -c 'import sys; print("Python reads the environment as", sys.getfilesystemencoding())'
+          cat > "$d/s9.py" <<'EOF'
+          """`serve DIR`: answer one GraphQL request on 127.0.0.1, keeping it in DIR/request.json.
+          `check DIR`: check the files of the run against that stub."""
+          import io, json, os, re, shutil, sys
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          from socketserver import TCPServer
+
+          TITLES = ['Gr\u00fc\u00dfe \u2192 \u6771\u4eac \U0001F600',
+                    '\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u2713 \U0001F680']
+          LABEL = '\u0437\u0430\u0434\u0430\u0447\u0430 \u2192 \u6771\u4eac \U0001F600'
+          STAGES = ['config: defaults, config input (1 setting)',
+                    'issues: 2 tasks, 0 outside issues, 1 link', 'graph: 2 boxes, 1 arrow']
+          DONE = 'Done. Dry run, nothing written.'
+          DRY_OUTPUTS = b'result=dry-run\nchanged=false\ndiscussion-number=\ndiscussion-url=\n'
+          d = sys.argv[2]
+
+          def item(number):
+              return {'number': number, 'title': TITLES[number - 1], 'state': 'OPEN',
+                      'url': f'https://github.com/octo/stub/issues/{number}', 'stateReason': None}
+
+          def issue(number, blockers):
+              return {**item(number), 'id': f'I{number}', 'labels': {'nodes': [{'name': 'task'}]},
+                      'blockedBy': {'pageInfo': {'hasNextPage': False, 'endCursor': None},
+                                    'nodes': blockers}}
+
+          class Stub(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  request = self.rfile.read(int(self.headers['Content-Length']))
+                  with open(f'{d}/request.json', 'wb') as file:
+                      shutil.copyfileobj(io.BytesIO(request), file)
+                  blocker = {**item(1), 'repository': {'nameWithOwner': 'octo/stub'}}
+                  data = {'data': {'repository': {'nameWithOwner': 'octo/stub', 'issues': {
+                      'pageInfo': {'hasNextPage': False, 'endCursor': None},
+                      'nodes': [issue(1, []), issue(2, [blocker])]}}}}
+                  answer = json.dumps(data).encode()  # \u escapes: the wire is ASCII
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(answer)))
+                  self.end_headers()
+                  shutil.copyfileobj(io.BytesIO(answer), self.wfile)
+
+          def problems(files):
+              """Every file is UTF-8 with LF line ends; the titles and the label come through."""
+              found = []
+              for name, data in files.items():
+                  if b'\r' in data:
+                      found.append(f'{name} has a CR')
+                  try:
+                      data.decode('utf-8')
+                  except UnicodeDecodeError as error:
+                      found.append(f'{name} is not UTF-8: {error}')
+              stdout, summary = files['stdout'], files['summary']
+              for title in TITLES:  # in the chart and in a table
+                  if stdout.count(title.encode()) < 2:
+                      found.append(f'stdout does not have {ascii(title)} twice')
+                  if title.encode() not in summary:
+                      found.append(f'the summary does not have {ascii(title)}')
+              if f'labelled "{LABEL}"'.encode() not in stdout:
+                  found.append(f'the note does not name the label {ascii(LABEL)}')
+              lines = stdout.split(b'\n')
+              if [line.decode('utf-8', 'replace') for line in lines[:3] + lines[-2:]] != STAGES + [DONE, '']:
+                  found.append(f'the printed lines are not {STAGES + [DONE]}')
+              sent = json.loads(files['request.json'])['variables']['label']
+              if sent != LABEL:
+                  found.append(f'the API was asked for label {ascii(sent)}, not {ascii(LABEL)}')
+              if files['output'] != DRY_OUTPUTS or files['stderr'] or files['code'] != b'0\n':
+                  found.append('the run did not end as a dry run with no error')
+              return found
+
+          if sys.argv[1] == 'serve':
+              class Server(HTTPServer):
+                  def server_bind(self):  # HTTPServer's reverse lookup takes 35 s on macOS runners
+                      TCPServer.server_bind(self)
+                      self.server_name, self.server_port = '127.0.0.1', self.server_address[1]
+
+              server = Server(('127.0.0.1', 0), Stub)
+              server.timeout = 60
+              with open(f'{d}/port.tmp', 'w') as file:
+                  print(server.server_port, end='', file=file)
+              os.replace(f'{d}/port.tmp', f'{d}/port')
+              server.handle_request()
+          else:
+              if hasattr(sys.stdout, 'reconfigure'):  # not on Python 3.6
+                  sys.stdout.reconfigure(encoding='utf-8', errors='backslashreplace')
+              real = {}
+              for name in ('stdout', 'stderr', 'code', 'output', 'summary', 'request.json'):
+                  with open(f'{d}/{name}', 'rb') as file:
+                      real[name] = file.read()
+              found = problems(real)
+              for line in found:
+                  print(f'::error title=S9::{line}')
+              cp1252 = lambda data: data.decode('utf-8').encode('cp1252', 'replace')
+              mangled = LABEL.encode().decode('cp1252', 'replace')
+              broken = {  # each must be caught
+                  'stdout through a cp1252 console': dict(stdout=cp1252(real['stdout'])),
+                  'stdout in CRLF': dict(stdout=real['stdout'].replace(b'\n', b'\r\n')),
+                  'summary without its emoji': dict(summary=real['summary'].replace('\U0001F600'.encode(), b'?')),
+                  'summary not UTF-8': dict(summary=real['summary'] + b'\xff'),
+                  'output in CRLF': dict(output=DRY_OUTPUTS.replace(b'\n', b'\r\n')),
+                  'label mangled on the way in': {'request.json': json.dumps(
+                      {'variables': {'label': mangled}}).encode()},
+              }
+              missed = [name for name, change in broken.items() if not problems({**real, **change})]
+              for name in missed:
+                  print(f'::error title=S9 self-test::the check misses: {name}')
+              sys.exit(1 if found or missed else 0)
+          EOF
+          "$python" "$d/s9.py" serve "$d" &
+          stub=$!
+          for _ in $(seq 100); do [ -s "$d/port" ] && break; sleep 0.2; done
+          [ -s "$d/port" ] || { echo '::error title=S9::the stub API did not start'; exit 1; }
+          code=0
+          GITHUB_TOKEN=stub GITHUB_GRAPHQL_URL="http://127.0.0.1:$(cat "$d/port")/graphql" \
+            GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          kill "$stub" 2>/dev/null || true
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S9 non-ASCII text is intact UTF-8, and every line ends in LF
+        if: matrix.error == null
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" "$RUNNER_TEMP/s9/s9.py" check "$RUNNER_TEMP/s9"
       - name: S10 too old a Python ends in one annotation that names it
         if: matrix.error != null
         env:
