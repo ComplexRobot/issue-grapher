@@ -4,11 +4,11 @@ import argparse
 import html
 import json
 import os
+import posixpath
 import re
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path, PurePosixPath
 
 MARKER = '<!-- task-graph:generated -->'
 INLINE = 'config input'  # the inline settings' name in errors and in the printed `config:` line
@@ -263,10 +263,14 @@ def load_config(file=None, inline=None, environ=None):
 
 def parse(text, source):
     """The JSON value in `text`, from `source` (a file path or INLINE)."""
+    if not text.strip():
+        raise Fail(f'{source} is not valid JSON: it is empty')
     try:
         return json.loads(text)
     except ValueError as error:
         raise Fail(f'{source} is not valid JSON: {error}') from None
+    except RecursionError:
+        raise Fail(f'{source} is JSON nested too deeply to read') from None
 
 
 def size(raw):
@@ -276,25 +280,48 @@ def size(raw):
 
 def read_file(name, environ):
     """Config file `name` as (text, note): from the workspace (GITHUB_WORKSPACE, else the current
-    folder) when it is there, else through the API at GITHUB_SHA (else the default branch)."""
-    path = name.replace('\\', '/')
-    folder = environ.get('GITHUB_WORKSPACE') or os.getcwd()
-    local = Path(folder) / path
-    if local.is_file():
-        return local.read_text(encoding='utf-8-sig'), ''
-    if Path(path).is_absolute():
-        raise Fail(f'config file {name} not found')
+    folder) when it is there, else through the API at GITHUB_SHA (else the default branch). On
+    every system `\\` is a separator, and a path absolute in POSIX or Windows form, or climbing
+    out of the workspace, is read only from disk, never fetched."""
+    if '\0' in name:
+        shown = name.replace('\0', '\\0')
+        raise Fail(f'config file {shown} cannot be read: its path has a NUL character')
+    path = posixpath.normpath(name.replace('\\', '/'))
+    absolute = path.startswith('/') or re.match(r'[A-Za-z]:', path)
+    try:
+        folder = environ.get('GITHUB_WORKSPACE') or os.getcwd()
+    except OSError as error:
+        raise Fail(f'config file {name} cannot be read: there is no current folder') from None
+    local = os.path.join(folder, path)
+    try:
+        with open(local, 'rb') as file:
+            data = file.read()
+    except (FileNotFoundError, NotADirectoryError):
+        data = None
+    except OSError as error:
+        reason = 'it is a folder' if os.path.isdir(local) else error.strerror or error
+        raise Fail(f'config file {name} cannot be read: {reason}') from None
+    if data is not None:
+        try:
+            return data.decode('utf-8').removeprefix('\ufeff'), ''
+        except UnicodeDecodeError as error:
+            raise Fail(f'{name} is not valid UTF-8: {error.reason} at byte {error.start}') from None
+    if absolute or path.split('/')[0] == '..':
+        raise Fail(f'config file {name} not found{"" if absolute else " in " + folder}, and only '
+                   'a path inside the repo can be fetched')
     ref = (environ.get('GITHUB_SHA') or '').strip() or 'HEAD'
     try:
         api = Api(environ)
-        blob = api.repository('config file query', FILE_QUERY,
-                              expression=f'{ref}:{PurePosixPath(path)}').get('object') or {}
+        repo = api.repository('config file query', FILE_QUERY, expression=f'{ref}:{path}')
     except Fail as error:
         raise Fail(f'config file {name} not found in {folder}, and fetching it failed: '
                    f'{error}') from None
+    blob, where = repo.get('object') if isinstance(repo, dict) else None, f'{api.owner}/{api.name}'
+    if not isinstance(blob, dict):
+        raise Fail(f'config file {name} not found in {folder} or in {where} at {ref}')
     if not isinstance(blob.get('text'), str):
-        raise Fail(f'config file {name} not found in {folder} or in {api.owner}/{api.name} at '
-                   f'{ref}')
+        raise Fail(f'config file {name} not found in {folder}, and in {where} at {ref} it is ' + (
+            'not a file' if 'text' not in blob else 'binary or too large to fetch'))
     return blob['text'].lstrip('\ufeff'), f', fetched at {ref[:7]}'
 
 
