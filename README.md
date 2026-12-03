@@ -127,7 +127,6 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
 
-> [!NOTE]
 > Viewers without Recursive see Georgia, then Arial, as each viewer gets the first font in the list that their browser has.
 
 Labels, category and title can be any text that is not empty.
