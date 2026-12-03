@@ -1,0 +1,207 @@
+name: Test the action
+
+# Every use of the action here is a dry run with the workflow's own token: nothing is written
+# and no secret is used. A case that must fail runs with continue-on-error, and the next step
+# fails the job unless it did, so the run is green exactly when every case behaves as expected.
+
+on:
+  workflow_dispatch:
+  push:
+    # `branches` keeps tag pushes out: a path filter alone does not apply to them.
+    branches: ['**']
+    paths: [render.py, action.yml, .github/workflows/test-action.yml]
+
+permissions:
+  issues: read
+  discussions: read
+  # For the checkout, and for the config file the S4 case fetches through the API.
+  contents: read
+
+concurrency:
+  group: test-action-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  no-config:
+    name: S1 no config, S8 outputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - id: s1
+        uses: ./
+        with:
+          dry-run: true
+      - name: S8 the four outputs match the dry-run column
+        env:
+          RESULT: ${{ steps.s1.outputs.result }}
+          CHANGED: ${{ steps.s1.outputs.changed }}
+          NUMBER: ${{ steps.s1.outputs.discussion-number }}
+          URL: ${{ steps.s1.outputs.discussion-url }}
+        run: |
+          printf 'result=%s changed=%s discussion-number=%s discussion-url=%s\n' \
+            "$RESULT" "$CHANGED" "$NUMBER" "$URL"
+          [ "$RESULT" = dry-run ] || { echo "::error title=S8::result is '$RESULT', not dry-run"; exit 1; }
+          [ "$CHANGED" = false ] || { echo "::error title=S8::changed is '$CHANGED', not false"; exit 1; }
+          [ -z "$NUMBER" ] || { echo "::error title=S8::discussion-number is '$NUMBER', not empty"; exit 1; }
+          [ -z "$URL" ] || { echo "::error title=S8::discussion-url is '$URL', not empty"; exit 1; }
+
+  inline-config:
+    name: S2 inline config
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+        with:
+          dry-run: true
+          config: |
+            { "direction": "LR", "show_numbers": true }
+
+  file-in-workspace:
+    name: S3 config-file from the workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # A file that exists only in the workspace, never in git, so the API cannot supply it.
+      - name: Write a config file that is not in the repo
+        run: cp .github/test-config.json workspace-only-config.json
+      - uses: ./
+        with:
+          dry-run: true
+          config-file: workspace-only-config.json
+
+  file-through-api:
+    name: S4 config-file through the API
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The action goes into a subfolder, so the workspace root has no .github/test-config.json
+      # and the script has to fetch it from the repo at the commit of the run.
+      - uses: actions/checkout@v7
+        with:
+          path: action
+      - name: The config file is not in the workspace root
+        run: |
+          [ -f action/.github/test-config.json ] || { echo '::error title=S4::the checkout has no fixture'; exit 1; }
+          [ ! -e .github/test-config.json ] || { echo '::error title=S4::the fixture is in the workspace root'; exit 1; }
+      - uses: ./action
+        with:
+          dry-run: true
+          config-file: .github/test-config.json
+
+  file-and-inline:
+    name: S5 config-file and inline config
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # The file sets direction LR; the inline BT must win, and the file's other settings stay.
+      - uses: ./
+        with:
+          dry-run: true
+          config-file: .github/test-config.json
+          config: |
+            { "direction": "BT" }
+
+  expected-failures:
+    name: S6 bad inline value, S7 missing file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - id: s6
+        name: S6 bad inline value (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          dry-run: true
+          config: |
+            { "direction": "sideways" }
+      - name: S6 the step failed
+        env:
+          OUTCOME: ${{ steps.s6.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S6::the step should fail, its outcome was $OUTCOME"; exit 1; }
+      - id: s7
+        name: S7 missing config file (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          dry-run: true
+          config-file: .github/no-such-config.json
+      - name: S7 the step failed
+        env:
+          OUTCOME: ${{ steps.s7.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S7::the step should fail, its outcome was $OUTCOME"; exit 1; }
+
+  systems:
+    name: S9 ${{ matrix.os }} with its own Python
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Show the Python the action will find
+        run: |
+          for name in python3 python; do
+            if "$name" -c 'import sys' >/dev/null 2>&1; then
+              echo "$name: $("$name" --version 2>&1)"
+            else
+              echo "$name: does not run"
+            fi
+          done
+      - id: s9
+        uses: ./
+        with:
+          dry-run: true
+      - name: The result is dry-run
+        env:
+          RESULT: ${{ steps.s9.outputs.result }}
+        run: |
+          [ "$RESULT" = dry-run ] || { echo "::error title=S9::result is '$RESULT', not dry-run"; exit 1; }
+
+  python-versions:
+    name: S10 Python ${{ matrix.python }} on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # setup-python has no 3.9 build for Ubuntu 26.04 (ubuntu-latest); 24.04 has one.
+          - python: '3.9'
+            os: ubuntu-24.04
+          - python: '3.15'
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: The action will find this Python
+        env:
+          WANT: ${{ matrix.python }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          got=$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          echo "$python is Python $got"
+          [ "$got" = "$WANT" ] || { echo "::error title=S10::$python is $got, not $WANT"; exit 1; }
+      - id: s10
+        uses: ./
+        with:
+          dry-run: true
+      - name: The result is dry-run
+        env:
+          RESULT: ${{ steps.s10.outputs.result }}
+        run: |
+          [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }

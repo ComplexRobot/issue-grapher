@@ -1,0 +1,82 @@
+name: Task graph
+description: Draw your repo's task issues and the links between them as a graph in a discussion that stays up to date.
+author: ComplexRobot
+
+branding:
+  icon: share-2
+  color: purple
+
+inputs:
+  token:
+    description: >-
+      A token that can write discussions in this repo, passed from a repository secret (see the
+      README). Needed only when the graph changes and this is not a dry run.
+    required: false
+    default: ''
+  read-token:
+    description: >-
+      The token used to read issues, discussions and the config file. The workflow's own token
+      is enough unless a task is blocked by an issue in a private repo it cannot see.
+    required: false
+    default: ${{ github.token }}
+  config:
+    description: >-
+      Settings as JSON, for example { "direction": "LR" }. Only the settings you name change.
+      These win over the same settings in config-file.
+    required: false
+    default: ''
+  config-file:
+    description: >-
+      Path to a JSON settings file in this repo, for example .github/graph.json. Read from
+      the checkout if there is one, otherwise from the repo at the commit that started the run.
+    required: false
+    default: ''
+  dry-run:
+    description: >-
+      Set to true to print the discussion text without writing anything. No write token is
+      needed.
+    required: false
+    default: 'false'
+  summary:
+    description: Set to false to leave the graph off the run's summary page.
+    required: false
+    default: 'true'
+
+outputs:
+  result:
+    description: What happened to the discussion, one of created, updated, unchanged or dry-run.
+    value: ${{ steps.render.outputs.result }}
+  changed:
+    description: true if the discussion was created or updated, otherwise false.
+    value: ${{ steps.render.outputs.changed }}
+  discussion-number:
+    description: The number of the discussion. Empty on a dry run.
+    value: ${{ steps.render.outputs.discussion-number }}
+  discussion-url:
+    description: The web address of the discussion. Empty on a dry run.
+    value: ${{ steps.render.outputs.discussion-url }}
+
+runs:
+  using: composite
+  steps:
+    - id: render
+      shell: bash
+      # Inputs reach the script only as environment variables, never pasted into the script.
+      env:
+        TASK_GRAPH_TOKEN: ${{ inputs.token }}
+        GITHUB_TOKEN: ${{ inputs.read-token }}
+        TASK_GRAPH_CONFIG: ${{ inputs.config }}
+        TASK_GRAPH_CONFIG_FILE: ${{ inputs.config-file }}
+        TASK_GRAPH_DRY_RUN: ${{ inputs.dry-run }}
+        TASK_GRAPH_SUMMARY: ${{ inputs.summary }}
+      # Run each name, not just look it up: on Windows python3 can be a store stub that fails.
+      run: |
+        if python3 -c 'import sys' >/dev/null 2>&1; then
+          python=python3
+        elif python -c 'import sys' >/dev/null 2>&1; then
+          python=python
+        else
+          echo '::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          exit 1
+        fi
+        "$python" "$GITHUB_ACTION_PATH/render.py"

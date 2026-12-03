@@ -5,11 +5,14 @@ on:
     types: [opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled]
   workflow_dispatch:
   push:
-    paths: ["render.py"]
+    # `branches` keeps tag pushes out: a path filter alone does not apply to them.
+    branches: ['**']
+    paths: [render.py, action.yml, .github/workflows/task-graph.yml]
 
 permissions:
   issues: read
   discussions: read
+  # For the checkout, which brings the action itself.
   contents: read
 
 concurrency:
@@ -25,7 +28,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - run: python3 render.py
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TASK_GRAPH_TOKEN: ${{ secrets.TASK_GRAPH_TOKEN }}
+      # The action from this checkout, so a change to it redraws with the new code. No config:
+      # the showcase graph uses the built-in defaults.
+      - uses: ./
+        with:
+          token: ${{ secrets.TASK_GRAPH_TOKEN }}
