@@ -662,8 +662,8 @@ def issue_record(api, node, repo):
         blockers += nodes_of(connection)
     return {**common(node), 'repo': repo,
             'labels': [label['name'] for label in nodes_of(node.get('labels'))],
-            'blockedBy': [{**common(b), 'repo': (b.get('repository') or {}).get('nameWithOwner')
-                           or repo} for b in blockers]}
+            'blockedBy': [{**common(b), 'repo': b['repository']['nameWithOwner']} for b in blockers
+                          if (b.get('repository') or {}).get('nameWithOwner')]}
 
 
 def write_discussion(api, discussion, body):
