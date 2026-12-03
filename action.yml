@@ -77,16 +77,24 @@ runs:
       # Run each name, not just look it up: on Windows python3 can be a store stub that fails.
       # The version checks are code any Python runs, even 2.4, which cannot read render.py.
       run: |
-        python= found=
+        python= found= broken=
         for name in python3 python; do
           if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
             python=$name
             break
           elif version=$("$name" -c 'import sys; sys.stdout.write(sys.version.split()[0])' 2>/dev/null); then
+            # The last line only, after any banner a wrapper prints, and only if it looks like a version.
+            version=${version%$'\r'} version=${version##*[$'\r\n']}
+            case $version in ''|*[!0-9A-Za-z.+_-]*) version=unknown ;; esac
             found="${found:+$found and }$name is $version"
+          elif command -v "$name" >/dev/null; then
+            broken="${broken:+$broken and }$name"
           fi
         done
-        if [ -z "$python" ] && [ -z "$found" ]; then
+        if [ -z "$python" ] && [ -z "$found" ] && [ -n "$broken" ]; then
+          echo "::error title=Task graph::No working Python found. $broken on the PATH did not run. Add actions/setup-python before this step."
+          exit 1
+        elif [ -z "$python" ] && [ -z "$found" ]; then
           echo '::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
           exit 1
         elif [ -z "$python" ]; then

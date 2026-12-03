@@ -1024,9 +1024,19 @@ def main(argv=None):
         stream = getattr(sys, name)
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', newline='\n')
-        elif hasattr(stream, 'buffer'):  # Python 3.6
-            setattr(sys, name, io.TextIOWrapper(stream.buffer, 'utf-8', newline='\n',
-                                                line_buffering=stream.line_buffering))
+            continue
+        # Python 3.6: a UTF-8 stream is kept, unless it is the one Python opened on Windows,
+        # which writes \n as \r\n. So a second main() keeps the wrapper the first one made.
+        encoding = str(getattr(stream, 'encoding', None) or '').lower()
+        if encoding in ('utf-8', 'utf8') and (
+                os.linesep == '\n' or stream is not getattr(sys, f'__{name}__', None)):
+            continue
+        try:  # a stream with no usable buffer (none, detached or closed) is left as it is
+            wrapper = io.TextIOWrapper(stream.buffer, 'utf-8', newline='\n',
+                                       line_buffering=getattr(stream, 'line_buffering', False))
+        except (AttributeError, ValueError):
+            continue
+        setattr(sys, name, wrapper)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config-file', metavar='PATH',
                         help='a JSON settings file (env TASK_GRAPH_CONFIG_FILE)')

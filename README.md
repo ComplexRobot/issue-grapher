@@ -189,7 +189,7 @@ Done. Task graph: https://github.com/owner/repo/discussions/1
 
 A dry run prints the text it would write and ends with `Done. Dry run, nothing written.` If a run fails, its summary page shows the error.
 
-`No Python found` or `Python 3.6 or newer is needed` higher in the log is not an error unless the runner has no Python, or only an older one.
+`No Python found`, `No working Python found` or `Python 3.6 or newer is needed` higher in the log is not an error unless the runner has no Python, or only an older one.
 
 ### Where it runs
 
