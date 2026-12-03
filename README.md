@@ -62,7 +62,7 @@ Each box shows the issue's title, with its status written in bold and in color o
 | **in-progress** | <img src="docs/swatches/goldenrod.svg" alt="yellow" width="16" height="16">&nbsp;yellow | Open and labeled `in-progress` |
 | **ready** | <img src="docs/swatches/forestgreen.svg" alt="green" width="16" height="16">&nbsp;green | Open, not in progress, and nothing it waits on is still open |
 | **blocked** | <img src="docs/swatches/firebrick.svg" alt="red" width="16" height="16">&nbsp;red | Open, not in progress, and waiting on at least one open issue |
-| **external** | <img src="docs/swatches/darkgray.svg" alt="gray" width="16" height="16">&nbsp;gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| **external** | <img src="docs/swatches/darkgray.svg" alt="gray" width="16" height="16">&nbsp;gray | An open issue that holds up a task but has no `task` label, or lives in another repo, and counts when deciding whether a task is blocked. Once closed, it keeps its dashed border and shows **done** |
 
 An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows. To leave done issues off too, set `show_done` to `false`.
 
@@ -105,7 +105,7 @@ To try the settings without editing a file, open the [settings playground](https
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `TB` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
-| `show_done` | `true` draws done tasks, `false` leaves them and their arrows off the chart, which keeps a big chart small. Done tasks then appear only in the Done table, if `done` is in `page.tables`, and a done issue that has no `task` label or lives in another repo is still drawn as an external issue | `true` |
+| `show_done` | `true` draws done issues, `false` leaves them and their arrows off the chart, which keeps a big chart small. Done tasks then appear only in the Done table, if `done` is in `page.tables` | `true` |
 | `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
 | `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
 | `styles.ready` | the same, for ready issues | the same as `styles.done` |

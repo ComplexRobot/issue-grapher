@@ -8,12 +8,12 @@
 Only issues labelled `task` are tasks.
 | Status | Rule |
 |---|---|
-| Done | Closed for any reason except not planned or duplicate. Left out of the graph, with its arrows, while `show_done` is false |
+| Done | Closed for any reason except not planned or duplicate. A closed External blocker keeps its dashed border. Left out of the graph, with its arrows, while `show_done` is false |
 | In progress | Open and labelled `in-progress` |
 | Ready | Open, not `in-progress`, and every blocker is closed |
 | Blocked | Open, not `in-progress`, and at least one blocker is open |
 | Hidden | Closed as not planned or duplicate. Dropped with its arrows |
-| External | A blocker without the `task` label, or a blocker in another repository. Drawn with a dashed border by default |
+| External | An open blocker without the `task` label, or in another repository. Drawn with a dashed border by default |
 
 ## Output
 The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it.
