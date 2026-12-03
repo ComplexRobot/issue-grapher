@@ -11,6 +11,7 @@
   "show_numbers": false,
   "show_repo": true,
   "repo_max": 20,
+  "repo_color": "darkgray",
   "number_on_own_line": false,
   "title_max": 25,
   "labels": { "task": "task", "in_progress": "in-progress" },

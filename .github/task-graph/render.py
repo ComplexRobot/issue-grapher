@@ -54,7 +54,8 @@ LINK_CSS = ('a, a * {text-decoration: none !important} '
             '.nodeLabel, .nodeLabel * {color: inherit !important}')
 # Sent while a box shows another repo's name in a Markdown label, where that name and its number
 # are in italics (`<em>`, which no escaped title can make): keep them on one line, upright unless
-# the box's own `italic` style makes the whole label italic.
+# the box's own `italic` style makes the whole label italic. A set `repo_color` adds its colour,
+# `!important` to beat LINK_CSS.
 REPO_CSS = '.nodeLabel em {font-style: inherit; white-space: nowrap}'
 
 
@@ -103,6 +104,7 @@ OPTIONS = (
     ('show_numbers', False, (False, True), None),
     ('show_repo', True, (False, True), None),
     ('repo_max', 20, number(1), None),
+    ('repo_color', STATUS_COLORS['external'], or_null(COLOUR), None),
     ('number_on_own_line', False, (False, True), None),
     ('title_max', 25, number(1), None),
     ('labels.task', 'task', TEXT, None),
@@ -450,10 +452,12 @@ def front_matter(config, names=False, closed_external=False):
     show_status, each status's 'theme' rules, and with `closed_external` done's word colour
     for the `closed` class (the title's when null)."""
     tree = nest(text.split(': ', 1) for text in emitted(config, 'front'))
+    repo = config['repo_color']
+    repo_css = REPO_CSS[:-1] + f'; color: {repo} !important}}' if repo else REPO_CSS
     rules = [rule for status in STATUSES for rule in emitted(config, 'theme', status)]
     colour = config['styles']['done']['status_color'] or 'inherit'
     rules += [f'.closed .nodeLabel strong {{color: {colour} !important}}'] * closed_external
-    css = ' '.join([LINK_CSS] + [REPO_CSS] * names + (rules if config['show_status'] else []))
+    css = ' '.join([LINK_CSS] + [repo_css] * names + (rules if config['show_status'] else []))
     lines = ['---', 'config:', *yaml_lines(tree, '  '), f'  themeCSS: "{css}"', '---', '']
     return '\n'.join(lines)
 
