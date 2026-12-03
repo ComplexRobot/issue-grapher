@@ -15,7 +15,7 @@ on:
   push:
     # `branches` keeps tag pushes out: a path filter alone does not apply to them.
     branches: ['**']
-    paths: [render.py, action.yml, .github/workflows/test-action.yml]
+    paths: [render.py, action.yml, .github/workflows/test-action.yml, .github/test-config.json]
 
 permissions:
   issues: read
@@ -195,22 +195,101 @@ jobs:
           sys.exit(0 if ok and not wrong else 1)
           EOF
 
+  # S2 to S5 each run the action, so its input wiring stays covered, and then run render.py
+  # directly with the same inputs (the job's env), whose printed config line and chart show
+  # that each setting took effect. The action step shows a later step only its outputs, which
+  # do not depend on the config; what proves that the action itself applied a config file is
+  # a step that must fail: the fixture sets arrows.width 3, which is an error only together
+  # with a thick arrow style, so file plus inline {"arrows": {"style": "thick"}} fails only
+  # when both reached the merged settings. The inline input alone is proved by S6.
   inline-config:
     name: S2 inline config
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      CONFIG: '{ "direction": "LR", "show_numbers": true }'
     steps:
       - uses: actions/checkout@v7
       - uses: ./
         with:
           dry-run: true
-          config: |
-            { "direction": "LR", "show_numbers": true }
+          config: ${{ env.CONFIG }}
+      - name: S2 run the script directly with the same config
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG: ${{ env.CONFIG }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s2"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          code=0
+          GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S2 the config line and the chart show the inline settings
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" - "$RUNNER_TEMP/s2" \
+            'config: defaults, config input (2 settings)' LR TB <<'EOF'
+          import os, re, sys
+          d, want, direction, other = sys.argv[1:]  # other: the direction drawn if the setting is lost
+          DONE = 'Done. Dry run, nothing written.'
+          CLICK = r'  click (\S+) "https://github\.com/(?i:%s)/issues/(\d+)"' % re.escape(
+              os.environ['GITHUB_REPOSITORY'])
+
+          def problems(stdout, code, summary, want, direction):
+              """A dry run whose first line is `want`, whose chart in the body and in the summary has
+              the one header line `flowchart <direction>`, and whose every box of an issue in this
+              repo opens with its number (show_numbers). Whole lines only: the front matter has
+              `config:` and `flowchart:` lines of its own."""
+              lines = stdout.split('\n')
+              if code != '0\n' or lines[-2:] != [DONE, '']:
+                  return [f'exit code {code.strip()}, or stdout does not end with {DONE!r}']
+              found = [] if lines[0] == want else [f'the config line is {lines[0]!r}, not {want!r}']
+              body, header = lines[3:-2], f'flowchart {direction}'
+              for name, text in (('body', body), ('summary', summary.split('\n'))):
+                  heads = [line for line in text if line.startswith('flowchart')]
+                  if heads != [header]:
+                      found.append(f'the {name} has the header lines {heads}, not [{header!r}]')
+              boxes = [m.groups() for m in (re.fullmatch(CLICK, line) for line in body) if m]
+              if not boxes:
+                  found.append('no box of an issue in this repo is drawn: show_numbers cannot show')
+              for box, number in boxes:
+                  label = rf'  {re.escape(box)}[^\w"]*"`?#35;{number} .*'
+                  if not any(re.fullmatch(label, line) for line in body):
+                      found.append(f'box {box} does not open with #{number}')
+              return found
+
+          real = {n: open(f'{d}/{n}', encoding='utf-8', newline='').read()
+                  for n in ('stdout', 'code', 'summary')}
+          found = problems(**real, want=want, direction=direction)
+          for line in found:
+              print(f'::error title=S2::{line}')
+          header = f'\nflowchart {direction}\n'
+          broken = {  # each must be caught
+              'the config line of a run without config': dict(want='config: defaults'),
+              'another setting count': dict(want=re.sub(r'\((\d+)', lambda m: f'({int(m[1]) + 1}', want, 1)),
+              f'flowchart {other} expected': dict(direction=other),
+              f'flowchart {other} drawn': dict(stdout=real['stdout'].replace(header, f'\nflowchart {other}\n'),
+                                               summary=real['summary'].replace(header, f'\nflowchart {other}\n')),
+              'the header only inside a line': dict(stdout=real['stdout'].replace(header, f'\n  {header[1:]}')),
+              'boxes without numbers': dict(stdout=real['stdout'].replace('#35;', '')),
+              'a failed run': dict(code='1\n'),
+          }
+          missed = [name for name, change in broken.items()
+                    if not problems(**{**real, 'want': want, 'direction': direction, **change})]
+          for name in missed:
+              print(f'::error title=S2 self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
 
   file-in-workspace:
     name: S3 config-file from the workspace
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      CONFIG_FILE: workspace-only-config.json
     steps:
       - uses: actions/checkout@v7
       # A file that exists only in the workspace, never in git, so the API cannot supply it.
@@ -219,12 +298,96 @@ jobs:
       - uses: ./
         with:
           dry-run: true
-          config-file: workspace-only-config.json
+          config-file: ${{ env.CONFIG_FILE }}
+      - id: s3
+        name: S3 the file plus a thick arrow (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          dry-run: true
+          config-file: ${{ env.CONFIG_FILE }}
+          config: '{ "arrows": { "style": "thick" } }'
+      - name: S3 the action applied the file's arrow width
+        env:
+          OUTCOME: ${{ steps.s3.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S3::the step should fail, its outcome was $OUTCOME"; exit 1; }
+      - name: S3 run the script directly with the same file
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s3"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          code=0
+          GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S3 the config line and the chart show the file's settings
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" - "$RUNNER_TEMP/s3" \
+            'config: defaults, workspace-only-config.json (4 settings)' LR TB <<'EOF'
+          import os, re, sys
+          d, want, direction, other = sys.argv[1:]  # other: the direction drawn if the setting is lost
+          DONE = 'Done. Dry run, nothing written.'
+          CLICK = r'  click (\S+) "https://github\.com/(?i:%s)/issues/(\d+)"' % re.escape(
+              os.environ['GITHUB_REPOSITORY'])
+
+          def problems(stdout, code, summary, want, direction):
+              """A dry run whose first line is `want`, whose chart in the body and in the summary has
+              the one header line `flowchart <direction>`, and whose every box of an issue in this
+              repo opens with its number (show_numbers). Whole lines only: the front matter has
+              `config:` and `flowchart:` lines of its own."""
+              lines = stdout.split('\n')
+              if code != '0\n' or lines[-2:] != [DONE, '']:
+                  return [f'exit code {code.strip()}, or stdout does not end with {DONE!r}']
+              found = [] if lines[0] == want else [f'the config line is {lines[0]!r}, not {want!r}']
+              body, header = lines[3:-2], f'flowchart {direction}'
+              for name, text in (('body', body), ('summary', summary.split('\n'))):
+                  heads = [line for line in text if line.startswith('flowchart')]
+                  if heads != [header]:
+                      found.append(f'the {name} has the header lines {heads}, not [{header!r}]')
+              boxes = [m.groups() for m in (re.fullmatch(CLICK, line) for line in body) if m]
+              if not boxes:
+                  found.append('no box of an issue in this repo is drawn: show_numbers cannot show')
+              for box, number in boxes:
+                  label = rf'  {re.escape(box)}[^\w"]*"`?#35;{number} .*'
+                  if not any(re.fullmatch(label, line) for line in body):
+                      found.append(f'box {box} does not open with #{number}')
+              return found
+
+          real = {n: open(f'{d}/{n}', encoding='utf-8', newline='').read()
+                  for n in ('stdout', 'code', 'summary')}
+          found = problems(**real, want=want, direction=direction)
+          for line in found:
+              print(f'::error title=S3::{line}')
+          header = f'\nflowchart {direction}\n'
+          broken = {  # each must be caught
+              'the config line of a run without config': dict(want='config: defaults'),
+              'another setting count': dict(want=re.sub(r'\((\d+)', lambda m: f'({int(m[1]) + 1}', want, 1)),
+              f'flowchart {other} expected': dict(direction=other),
+              f'flowchart {other} drawn': dict(stdout=real['stdout'].replace(header, f'\nflowchart {other}\n'),
+                                               summary=real['summary'].replace(header, f'\nflowchart {other}\n')),
+              'the header only inside a line': dict(stdout=real['stdout'].replace(header, f'\n  {header[1:]}')),
+              'boxes without numbers': dict(stdout=real['stdout'].replace('#35;', '')),
+              'a failed run': dict(code='1\n'),
+          }
+          missed = [name for name, change in broken.items()
+                    if not problems(**{**real, 'want': want, 'direction': direction, **change})]
+          for name in missed:
+              print(f'::error title=S3 self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
 
   file-through-api:
     name: S4 config-file through the API
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      CONFIG_FILE: .github/test-config.json
     steps:
       # The action goes into a subfolder, so the workspace root has no .github/test-config.json
       # and the script has to fetch it from the repo at the commit of the run.
@@ -238,21 +401,195 @@ jobs:
       - uses: ./action
         with:
           dry-run: true
-          config-file: .github/test-config.json
+          config-file: ${{ env.CONFIG_FILE }}
+      - id: s4
+        name: S4 the fetched file plus a thick arrow (must fail)
+        continue-on-error: true
+        uses: ./action
+        with:
+          dry-run: true
+          config-file: ${{ env.CONFIG_FILE }}
+          config: '{ "arrows": { "style": "thick" } }'
+      - name: S4 the action applied the fetched file's arrow width
+        env:
+          OUTCOME: ${{ steps.s4.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S4::the step should fail, its outcome was $OUTCOME"; exit 1; }
+      - name: S4 run the script directly with the same file
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s4"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          code=0
+          GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" action/render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S4 the config line and the chart show the fetched file's settings
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" - "$RUNNER_TEMP/s4" \
+            "config: defaults, .github/test-config.json (4 settings, fetched at ${GITHUB_SHA::7})" LR TB <<'EOF'
+          import os, re, sys
+          d, want, direction, other = sys.argv[1:]  # other: the direction drawn if the setting is lost
+          DONE = 'Done. Dry run, nothing written.'
+          CLICK = r'  click (\S+) "https://github\.com/(?i:%s)/issues/(\d+)"' % re.escape(
+              os.environ['GITHUB_REPOSITORY'])
+
+          def problems(stdout, code, summary, want, direction):
+              """A dry run whose first line is `want`, whose chart in the body and in the summary has
+              the one header line `flowchart <direction>`, and whose every box of an issue in this
+              repo opens with its number (show_numbers). Whole lines only: the front matter has
+              `config:` and `flowchart:` lines of its own."""
+              lines = stdout.split('\n')
+              if code != '0\n' or lines[-2:] != [DONE, '']:
+                  return [f'exit code {code.strip()}, or stdout does not end with {DONE!r}']
+              found = [] if lines[0] == want else [f'the config line is {lines[0]!r}, not {want!r}']
+              body, header = lines[3:-2], f'flowchart {direction}'
+              for name, text in (('body', body), ('summary', summary.split('\n'))):
+                  heads = [line for line in text if line.startswith('flowchart')]
+                  if heads != [header]:
+                      found.append(f'the {name} has the header lines {heads}, not [{header!r}]')
+              boxes = [m.groups() for m in (re.fullmatch(CLICK, line) for line in body) if m]
+              if not boxes:
+                  found.append('no box of an issue in this repo is drawn: show_numbers cannot show')
+              for box, number in boxes:
+                  label = rf'  {re.escape(box)}[^\w"]*"`?#35;{number} .*'
+                  if not any(re.fullmatch(label, line) for line in body):
+                      found.append(f'box {box} does not open with #{number}')
+              return found
+
+          real = {n: open(f'{d}/{n}', encoding='utf-8', newline='').read()
+                  for n in ('stdout', 'code', 'summary')}
+          found = problems(**real, want=want, direction=direction)
+          for line in found:
+              print(f'::error title=S4::{line}')
+          header = f'\nflowchart {direction}\n'
+          broken = {  # each must be caught
+              'the config line of a run without config': dict(want='config: defaults'),
+              'another setting count': dict(want=re.sub(r'\((\d+)', lambda m: f'({int(m[1]) + 1}', want, 1)),
+              f'flowchart {other} expected': dict(direction=other),
+              f'flowchart {other} drawn': dict(stdout=real['stdout'].replace(header, f'\nflowchart {other}\n'),
+                                               summary=real['summary'].replace(header, f'\nflowchart {other}\n')),
+              'the header only inside a line': dict(stdout=real['stdout'].replace(header, f'\n  {header[1:]}')),
+              'boxes without numbers': dict(stdout=real['stdout'].replace('#35;', '')),
+              'a failed run': dict(code='1\n'),
+          }
+          missed = [name for name, change in broken.items()
+                    if not problems(**{**real, 'want': want, 'direction': direction, **change})]
+          for name in missed:
+              print(f'::error title=S4 self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
 
   file-and-inline:
     name: S5 config-file and inline config
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The file sets direction LR; the inline BT must win, and the file's other settings stay.
+    env:
+      CONFIG_FILE: .github/test-config.json
+      CONFIG: '{ "direction": "BT" }'
     steps:
       - uses: actions/checkout@v7
-      # The file sets direction LR; the inline BT must win, and the file's other settings stay.
       - uses: ./
         with:
           dry-run: true
-          config-file: .github/test-config.json
-          config: |
-            { "direction": "BT" }
+          config-file: ${{ env.CONFIG_FILE }}
+          config: ${{ env.CONFIG }}
+      - id: s5
+        name: S5 the file plus a thick arrow (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          dry-run: true
+          config-file: ${{ env.CONFIG_FILE }}
+          config: '{ "arrows": { "style": "thick" } }'
+      - name: S5 the action applied the file and the inline config
+        env:
+          OUTCOME: ${{ steps.s5.outcome }}
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S5::the step should fail, its outcome was $OUTCOME"; exit 1; }
+      # Legal only when the inline null replaces the file's width: the inline config comes last.
+      - name: S5 an inline null width wins over the file's
+        uses: ./
+        with:
+          dry-run: true
+          config-file: ${{ env.CONFIG_FILE }}
+          config: '{ "arrows": { "style": "thick", "width": null } }'
+      - name: S5 run the script directly with the same file and config
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+          TASK_GRAPH_CONFIG: ${{ env.CONFIG }}
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          d="$RUNNER_TEMP/s5"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          code=0
+          GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            "$python" render.py > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "$code" > "$d/code"
+          echo "exit code $code, stdout:"; sed 's/^/| /' "$d/stdout"
+      - name: S5 the inline direction wins, and the file still numbers the boxes
+        run: |
+          if python3 -c 'import sys' >/dev/null 2>&1; then python=python3; else python=python; fi
+          "$python" - "$RUNNER_TEMP/s5" \
+            'config: defaults, .github/test-config.json (4 settings), config input (1 setting)' BT LR <<'EOF'
+          import os, re, sys
+          d, want, direction, other = sys.argv[1:]  # other: the direction drawn if the setting is lost
+          DONE = 'Done. Dry run, nothing written.'
+          CLICK = r'  click (\S+) "https://github\.com/(?i:%s)/issues/(\d+)"' % re.escape(
+              os.environ['GITHUB_REPOSITORY'])
+
+          def problems(stdout, code, summary, want, direction):
+              """A dry run whose first line is `want`, whose chart in the body and in the summary has
+              the one header line `flowchart <direction>`, and whose every box of an issue in this
+              repo opens with its number (show_numbers). Whole lines only: the front matter has
+              `config:` and `flowchart:` lines of its own."""
+              lines = stdout.split('\n')
+              if code != '0\n' or lines[-2:] != [DONE, '']:
+                  return [f'exit code {code.strip()}, or stdout does not end with {DONE!r}']
+              found = [] if lines[0] == want else [f'the config line is {lines[0]!r}, not {want!r}']
+              body, header = lines[3:-2], f'flowchart {direction}'
+              for name, text in (('body', body), ('summary', summary.split('\n'))):
+                  heads = [line for line in text if line.startswith('flowchart')]
+                  if heads != [header]:
+                      found.append(f'the {name} has the header lines {heads}, not [{header!r}]')
+              boxes = [m.groups() for m in (re.fullmatch(CLICK, line) for line in body) if m]
+              if not boxes:
+                  found.append('no box of an issue in this repo is drawn: show_numbers cannot show')
+              for box, number in boxes:
+                  label = rf'  {re.escape(box)}[^\w"]*"`?#35;{number} .*'
+                  if not any(re.fullmatch(label, line) for line in body):
+                      found.append(f'box {box} does not open with #{number}')
+              return found
+
+          real = {n: open(f'{d}/{n}', encoding='utf-8', newline='').read()
+                  for n in ('stdout', 'code', 'summary')}
+          found = problems(**real, want=want, direction=direction)
+          for line in found:
+              print(f'::error title=S5::{line}')
+          header = f'\nflowchart {direction}\n'
+          broken = {  # each must be caught
+              'the config line of a run without config': dict(want='config: defaults'),
+              'another setting count': dict(want=re.sub(r'\((\d+)', lambda m: f'({int(m[1]) + 1}', want, 1)),
+              f'flowchart {other} expected': dict(direction=other),
+              f'flowchart {other} drawn': dict(stdout=real['stdout'].replace(header, f'\nflowchart {other}\n'),
+                                               summary=real['summary'].replace(header, f'\nflowchart {other}\n')),
+              'the header only inside a line': dict(stdout=real['stdout'].replace(header, f'\n  {header[1:]}')),
+              'boxes without numbers': dict(stdout=real['stdout'].replace('#35;', '')),
+              'a failed run': dict(code='1\n'),
+          }
+          missed = [name for name, change in broken.items()
+                    if not problems(**{**real, 'want': want, 'direction': direction, **change})]
+          for name in missed:
+              print(f'::error title=S5 self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
 
   expected-failures:
     name: S6 bad inline value, S7 missing file

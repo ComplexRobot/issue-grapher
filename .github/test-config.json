@@ -1,5 +1,6 @@
 {
   "direction": "LR",
   "show_numbers": true,
-  "title_max": 40
+  "title_max": 40,
+  "arrows": { "width": 3 }
 }
