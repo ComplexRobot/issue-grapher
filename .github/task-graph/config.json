@@ -2,7 +2,7 @@
   "theme": "forest",
   "look": "handDrawn",
   "layout": "dagre",
-  "direction": "LR",
+  "direction": "sideways",
   "curve": "basis",
   "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
