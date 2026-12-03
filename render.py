@@ -572,6 +572,12 @@ def render(issues, config, counts=None):
         raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}. '
                    + hint(done + ['leave tables out of page.tables'] * bool(blocks[1]) + titles
                         + boxes()))
+    # The discussion.history comment holds only the chart, but its two lines can make it longer
+    # than the post: refuse it here, before the post is written, not after.
+    log = len(f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
+    if config['discussion']['history'] and log > MAX_BODY:
+        raise Fail(f'history comment would have {log} characters, over the limit of {MAX_BODY}. '
+                   + hint(done + titles + boxes()))
     return body
 
 
