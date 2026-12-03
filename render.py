@@ -18,6 +18,7 @@ MAX_DIAGRAM = 50000
 MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
+BYTES_ENV = os.supports_bytes_environ  # POSIX: the environment and arguments arrive as bytes
 HOME_URL = 'https://github.com/ComplexRobot/issue-grapher'  # the tool's own repo, from any install
 # A size guard's hint when no setting can shrink the output any more.
 TOO_BIG = ('The graph is too big for one post; reduce the task list, for example by closing or '
@@ -282,6 +283,18 @@ mutation($discussionId: ID!, $title: String!, $body: String!) {
 '''
 
 
+def as_text(value):
+    """An environment value or argument as the UTF-8 text GitHub sends, whatever the locale (a C
+    locale makes Python read it as ASCII); bytes that are not UTF-8 stay lone surrogates. Where
+    the environment is not bytes (Windows) it is text already, and stays as it is."""
+    return os.fsencode(value).decode('utf-8', 'surrogateescape') if BYTES_ENV else value
+
+
+def as_path(text):
+    """`as_text` undone: a path in that text as the name the system uses."""
+    return os.fsdecode(text.encode('utf-8', 'surrogateescape')) if BYTES_ENV else text
+
+
 class Fail(Exception):
     """An expected failure; main() prints its message as one line."""
 
@@ -332,10 +345,10 @@ def read_file(name, environ):
     path = posixpath.normpath(name.replace('\\', '/'))
     absolute = path.startswith('/') or re.match(r'[A-Za-z]:', path)
     try:
-        folder = environ.get('GITHUB_WORKSPACE') or os.getcwd()
+        folder = environ.get('GITHUB_WORKSPACE') or as_text(os.getcwd())
     except OSError as error:
         raise Fail(f'config file {name} cannot be read: there is no current folder') from None
-    local = os.path.join(folder, path)
+    local = as_path(os.path.join(folder, path))
     try:
         with open(local, 'rb') as file:
             data = file.read()
@@ -980,7 +993,7 @@ def switch(environ, name, default):
 def append(environ, variable, text):
     """Add `text` to the file named by `variable` (GITHUB_OUTPUT, GITHUB_STEP_SUMMARY), if set."""
     if environ.get(variable):
-        with open(environ[variable], 'a', encoding='utf-8', newline='\n') as file:
+        with open(as_path(environ[variable]), 'a', encoding='utf-8', newline='\n') as file:
             file.write(text)
 
 
@@ -1009,8 +1022,8 @@ def main(argv=None):
                         help='inline JSON settings, applied after the file (env TASK_GRAPH_CONFIG)')
     parser.add_argument('--dry-run', action='store_true',
                         help='print the body and change nothing (env TASK_GRAPH_DRY_RUN)')
-    args = parser.parse_args(argv)
-    environ, summary = os.environ, False
+    args = parser.parse_args([as_text(a) for a in sys.argv[1:]] if argv is None else argv)
+    environ, summary = {k: as_text(v) for k, v in os.environ.items()}, False
     pick = lambda flag, variable: environ.get(variable) if flag is None else flag
     try:
         summary = switch(environ, 'summary', True)
