@@ -1,6 +1,6 @@
 ## Files
 - `action.yml`: composite action. Inputs `token`, `read-token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. Outputs `result`, `changed`, `discussion-number`, `discussion-url`, and `history-url` only while `discussion.history` is on.
-- `render.py`: one file, Python 3, standard library only. Reads every `task` issue, writes the graph, the outputs and the run summary.
+- `render.py`: one file, Python 3.6 or newer, standard library only. Reads every `task` issue, writes the graph, the outputs and the run summary.
 - `.github/workflows/task-graph.yml`: this repo's graph. Checks out and runs `uses: ./` with no config on the issue events that can change the graph (opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled), on `workflow_dispatch`, and on a push to the default branch that changes `render.py`, `action.yml` or the workflow. `test-action.yml` beside it tests the action, dry runs only.
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
 

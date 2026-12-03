@@ -189,11 +189,11 @@ Done. Task graph: https://github.com/owner/repo/discussions/1
 
 A dry run prints the text it would write and ends with `Done. Dry run, nothing written.` If a run fails, its summary page shows the error.
 
-`No Python found` higher in the log is not an error unless the runner has no Python.
+`No Python found` or `Python 3.6 or newer is needed` higher in the log is not an error unless the runner has no Python, or only an older one.
 
 ### Where it runs
 
-It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. Tested on Python 3.9 to 3.15.
+It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. It needs Python 3.6 or newer.
 
 Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the action cannot write.
 

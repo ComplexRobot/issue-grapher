@@ -75,13 +75,22 @@ runs:
         TASK_GRAPH_DRY_RUN: ${{ inputs.dry-run }}
         TASK_GRAPH_SUMMARY: ${{ inputs.summary }}
       # Run each name, not just look it up: on Windows python3 can be a store stub that fails.
+      # The version checks are code any Python runs, even 2.4, which cannot read render.py.
       run: |
-        if python3 -c 'import sys' >/dev/null 2>&1; then
-          python=python3
-        elif python -c 'import sys' >/dev/null 2>&1; then
-          python=python
-        else
+        python= found=
+        for name in python3 python; do
+          if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
+            python=$name
+            break
+          elif version=$("$name" -c 'import sys; sys.stdout.write(sys.version.split()[0])' 2>/dev/null); then
+            found="${found:+$found and }$name is $version"
+          fi
+        done
+        if [ -z "$python" ] && [ -z "$found" ]; then
           echo '::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          exit 1
+        elif [ -z "$python" ]; then
+          echo "::error title=Task graph::Python 3.6 or newer is needed, but $found. Add actions/setup-python before this step."
           exit 1
         fi
         "$python" "$GITHUB_ACTION_PATH/render.py"

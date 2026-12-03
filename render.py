@@ -2,6 +2,7 @@
 """Draw the repo's task issues as a Mermaid graph in one generated discussion."""
 import argparse
 import html
+import io
 import json
 import os
 import posixpath
@@ -122,7 +123,7 @@ OPTIONS = (
      'theme .* .nodeLabel strong {{color: {} !important}}'),
     ('styles.*.shape', 'rounded', SHAPES, None),
     ('styles.*.border_width', None, or_null(number(1, 10)), 'css stroke-width:{}px'),
-    ('styles.*.border_style', dict.fromkeys(STATUSES, 'solid') | {'external': 'dashed'},
+    ('styles.*.border_style', {**dict.fromkeys(STATUSES, 'solid'), 'external': 'dashed'},
      {'solid': '', 'dashed': 'stroke-dasharray:5 5'}, 'css {}'),
     ('styles.*.bold', False, {False: '', True: 'font-weight:bold'}, 'css {}'),
     ('styles.*.italic', False, {False: '', True: 'font-style:italic'}, 'css {}'),
@@ -345,7 +346,7 @@ def read_file(name, environ):
         raise Fail(f'config file {name} cannot be read: {reason}') from None
     if data is not None:
         try:
-            return data.decode('utf-8').removeprefix('\ufeff'), ''
+            return re.sub('^\ufeff', '', data.decode('utf-8')), ''
         except UnicodeDecodeError as error:
             raise Fail(f'{name} is not valid UTF-8: {error.reason} at byte {error.start}') from None
     if absolute or path.split('/')[0] == '..':
@@ -528,7 +529,7 @@ def render(issues, config, counts=None):
     titles = ['lower title_max'] if config['title_max'] > 1 and any(
         len(item['title']) > 1 for item, _ in nodes.values()) else []
     boxes = lambda: [step for step, change in BOX_STEPS if nodes and len(diagram_text(
-        nodes, edges, repo, config | change)) < len(diagram_text(nodes, edges, repo, config))]
+        nodes, edges, repo, {**config, **change})) < len(diagram_text(nodes, edges, repo, config))]
     if len(edges) > MAX_EDGES:
         raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}. ' + (
             'Setting show_done to false leaves out closed issues and their arrows.'
@@ -843,11 +844,11 @@ def issue_record(api, node, repo):
                 'state': item['state'], 'stateReason': item.get('stateReason')}
 
     connection = node.get('blockedBy')
-    blockers = nodes_of(connection)
-    while (after := next_cursor(connection)) is not None:
+    blockers, after = nodes_of(connection), next_cursor(connection)
+    while after is not None:
         data = api.query('blockedBy query', BLOCKED_BY_QUERY, id=node['id'], after=after)
         connection = (data.get('node') or {}).get('blockedBy')
-        blockers += nodes_of(connection)
+        blockers, after = blockers + nodes_of(connection), next_cursor(connection)
     return {**common(node), 'repo': repo,
             'labels': [label['name'] for label in nodes_of(node.get('labels'))],
             'blockedBy': [{**common(b), 'repo': b['repository']['nameWithOwner']} for b in blockers
@@ -994,9 +995,13 @@ def one_line(text):
 def main(argv=None):
     """Read the settings, fetch, render and write; print a line per stage, then a closing line
     (or the error line), and write the outputs and the run summary when asked."""
-    for stream in (sys.stdout, sys.stderr):
+    for name in ('stdout', 'stderr'):
+        stream = getattr(sys, name)
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', newline='\n')
+        elif hasattr(stream, 'buffer'):  # Python 3.6
+            setattr(sys, name, io.TextIOWrapper(stream.buffer, 'utf-8', newline='\n',
+                                                line_buffering=stream.line_buffering))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config-file', metavar='PATH',
                         help='a JSON settings file (env TASK_GRAPH_CONFIG_FILE)')
