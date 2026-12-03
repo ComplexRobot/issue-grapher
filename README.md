@@ -123,7 +123,9 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `font_family` | font names split by commas, each word starting with a letter and using only letters and digits, or `null` for the theme's font | `Recursive, Georgia, Arial` |
 | `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
 | `show_numbers` | `true` shows the issue number before its title, `false` the title only | `false` |
-| `number_on_own_line` | `true` puts the title on a line under the number. It does nothing while `show_numbers` is `false` | `false` |
+| `show_repo` | `true` starts the box of an issue from another repo with that repo's name, such as `PalworldRandomizer` when its owner is your repo's owner and `octocat/Hello-World` when not, and `false` leaves it out. The number that `show_numbers` adds follows the name on the same line | `true` |
+| `repo_max` | a whole number, 1 or more. A repo name longer than that is cut in the chart, ending in `…`, and the number after it is never cut. The name stays on one line, except while `show_status` is `false`, when it can break at a `-` or `/` | `20` |
+| `number_on_own_line` | `true` puts the title on a line under the number or repo name. It does nothing while a box shows neither | `false` |
 | `title_max` | a whole number, 1 or more. Longer titles are cut to that length in the chart, ending in `…` | `25` |
 | `labels.task` | the label that marks a task | `task` |
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |

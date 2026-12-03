@@ -9,6 +9,8 @@
   "show_status": true,
   "show_done": true,
   "show_numbers": false,
+  "show_repo": true,
+  "repo_max": 20,
   "number_on_own_line": false,
   "title_max": 25,
   "labels": { "task": "task", "in_progress": "in-progress" },
