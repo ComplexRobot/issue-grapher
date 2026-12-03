@@ -18,6 +18,9 @@ MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
 HOME_URL = 'https://github.com/ComplexRobot/issue-grapher'  # the tool's own repo, from any install
+# A size guard's hint when no setting can shrink the output any more.
+TOO_BIG = ('The graph is too big for one post; reduce the task list, for example by closing or '
+           'unlabeling tasks.')
 
 # Default status word colour per status: CSS names close to GitHub's colours for issue states,
 # picked by eye on the neo-dark theme's box (#2a2020).
@@ -368,15 +371,20 @@ def render(issues, config):
             if not internal:
                 nodes[key] = (blocker, 'external')
             edges.add((task_key, key))
+    # The settings that can still shrink the output, for the size guards' hints.
+    done = ['set show_done to false'] if config['show_done'] and 'done' in status.values() else []
+    titles = ['lower title_max'] if config['title_max'] > 1 and any(
+        len(item['title']) > 1 for item, _ in nodes.values()) else []
     if len(edges) > MAX_EDGES:
-        raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}. '
-                   'Setting show_done to false leaves out done tasks and their arrows.')
+        raise Fail(f'graph has {len(edges)} edges, over the limit of {MAX_EDGES}. ' + (
+            'Setting show_done to false leaves out done tasks and their arrows.'
+            if any(nodes[key][1] == 'done' for edge in edges for key in edge) else TOO_BIG))
     chart = 'Every task is done.'  # with show_done false, nothing is left to draw
     if nodes:
         diagram = diagram_text(nodes, edges, repo, config)
         if len(diagram) > MAX_DIAGRAM:
             raise Fail(f'diagram has {len(diagram)} characters, over the limit of {MAX_DIAGRAM}. '
-                       'To shorten it, set show_done to false or lower title_max.')
+                       + hint(done + titles))
         chart = '```mermaid\n' + front_matter(config) + diagram + '```'
     page = config['page']
     credit = f'<sub>Want this graph for your own repo? Get it [here]({HOME_URL}).</sub>'
@@ -389,9 +397,16 @@ def render(issues, config):
     blocks = [MARKER + '\n' + chart, tables(tasks, status, repo, page), end]
     body = '\n\n'.join(block for block in blocks if block)
     if len(body) > MAX_BODY:
-        raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}. To shorten '
-                   'it, set show_done to false, leave tables out of page.tables or lower title_max.')
+        raise Fail(f'body has {len(body)} characters, over the limit of {MAX_BODY}. '
+                   + hint(done + ['leave tables out of page.tables'] * bool(blocks[1]) + titles))
     return body
+
+
+def hint(steps):
+    """'To shorten it, a, b or c.' from the steps that can still help, else TOO_BIG."""
+    if not steps:
+        return TOO_BIG
+    return 'To shorten it, ' + ' or '.join(filter(None, [', '.join(steps[:-1]), steps[-1]])) + '.'
 
 
 def emitted(config, place, status=''):
