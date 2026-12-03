@@ -7,7 +7,7 @@
   "font_family": "Recursive, Georgia, Arial",
   "font_size": null,
   "show_status": true,
-  "show_done": true,
+  "show_done": false,
   "show_numbers": false,
   "number_on_own_line": false,
   "title_max": 25,
@@ -36,5 +36,5 @@
     }
   },
   "arrows": { "color": "lightslategray", "width": null, "style": "solid", "from_external": "dotted" },
-  "page": { "tables": ["in_progress", "ready", "blocked", "done"], "done_collapsed": true, "show_counts": true, "show_note": true, "show_credit": true }
+  "page": { "tables": ["blocked", "ready", "done"], "done_collapsed": false, "show_counts": false, "show_note": false, "show_credit": true }
 }
