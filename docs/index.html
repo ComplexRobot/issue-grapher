@@ -95,7 +95,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 <main class="tgp" id="tgp">
   <div class="tgp-head"><h1>issue-grapher settings playground</h1></div>
   <p class="tgp-intro"><a href="https://github.com/ComplexRobot/issue-grapher">issue-grapher</a> draws a repo's task issues as a dependency chart; this page shows what each setting does, on ten sample issues.</p>
-  <p class="tgp-intro">When the chart looks right, copy or download the settings below and save them as <code>.github/task-graph/config.json</code> in your repo.</p>
+  <p class="tgp-intro">When the chart looks right, copy or download the settings below and save them as a JSON file in your repo and name it in the action's <code>config-file</code> input.</p>
   <p class="tgp-note">The preview uses Mermaid 12.3.0 and the fonts on this device; GitHub's own renderer can differ slightly.</p>
   <p class="tgp-load" id="tgp-load" hidden>The chart library (Mermaid) could not be loaded from cdn.jsdelivr.net, so there is no preview. The settings, config.json and Mermaid source still work.</p>
   <div class="tgp-grid">
@@ -195,7 +195,7 @@ function tgpMakeGenerator(SPEC) {
   const pyLen = (s) => Array.from(s).length;
 
   function bad(key, value, allowed) {
-    throw new Fail('config.json: bad value ' + dumps(value) + ' for "' + key + '"; allowed: ' + allowed);
+    throw new Fail('config input: bad value ' + dumps(value) + ' for "' + key + '"; allowed: ' + allowed);
   }
 
   // ---- checks: one per kind of `allowed` cell ----
@@ -258,7 +258,7 @@ function tgpMakeGenerator(SPEC) {
     if (!isDict(raw)) bad(prefix.replace(/\.+$/, '') || '(top level)', raw, 'a JSON object');
     const unknown = Object.keys(raw).filter((k) => !has(defaults, k)).sort(cmpStr);
     if (unknown.length) {
-      throw new Fail('config.json: unknown key "' + prefix + unknown[0] + '"; allowed keys: ' +
+      throw new Fail('config input: unknown key "' + prefix + unknown[0] + '"; allowed keys: ' +
                      Object.keys(defaults).join(', '));
     }
     const out = {};
@@ -289,8 +289,11 @@ function tgpMakeGenerator(SPEC) {
     }
     const arrows = config.arrows;
     if (arrows.width !== null && (arrows.style === 'thick' || arrows.from_external === 'thick')) {
-      bad('arrows.width', arrows.width, 'null while arrows.style or arrows.from_external ' +
-          'is thick, as a set width makes thick arrows that width too');
+      // render.py's wording for settings from one source, the config input.
+      throw new Fail('config input: "arrows.width" is ' + dumps(arrows.width) + ', but a thick ' +
+                     'arrow is chosen (arrows.style or arrows.from_external); a set width makes ' +
+                     'thick arrows that width too, so set "arrows.width" to null or choose ' +
+                     'another arrow style');
     }
     return config;
   }

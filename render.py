@@ -8,9 +8,10 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 MARKER = '<!-- task-graph:generated -->'
+INLINE = 'config input'  # the inline settings' name in errors and in the printed `config:` line
 EMPTY_BODY = MARKER + '\nNo task issues yet'
 MAX_DIAGRAM = 50000
 MAX_EDGES = 500
@@ -222,6 +223,13 @@ mutation($repositoryId: ID!, $categoryId: ID!, $title: String!, $body: String!) 
   }
 }
 '''
+FILE_QUERY = '''
+query($owner: String!, $name: String!, $expression: String!) {
+  repository(owner: $owner, name: $name) {
+    object(expression: $expression) { ... on Blob { text } }
+  }
+}
+'''
 UPDATE_MUTATION = '''
 mutation($discussionId: ID!, $title: String!, $body: String!) {
   updateDiscussion(input: {discussionId: $discussionId, title: $title, body: $body}) {
@@ -237,52 +245,105 @@ class Fail(Exception):
 
 # ---------- config ----------
 
-def load_config(path=None):
-    """Read the named config file (absent file means all defaults) and validate it; with no
-    file named, the OPTIONS defaults."""
-    if path is None:
-        return validate_config({})
+def load_config(file=None, inline=None, environ=None):
+    """The settings: the OPTIONS defaults, then the JSON file named `file`, then the inline JSON
+    `inline` (empty or blank: none). Return them with the `config:` line's list of sources."""
+    layers, notes, file = [], [], (file or '').strip()
+    if file:
+        text, note = read_file(file, environ or {})
+        layers.append((file, parse(text, file)))
+        notes.append(note)
+    if (inline or '').strip():
+        layers.append((INLINE, parse(inline, INLINE)))
+        notes.append('')
+    config = validate_config(*layers)
+    return config, ['defaults'] + [f'{source} ({count(size(raw), "setting")}{note})'
+                                   for (source, raw), note in zip(layers, notes)]
+
+
+def parse(text, source):
+    """The JSON value in `text`, from `source` (a file path or INLINE)."""
     try:
-        raw = json.loads(Path(path).read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        raw = {}
+        return json.loads(text)
     except ValueError as error:
-        raise Fail(f'{Path(path).name} is not valid JSON: {error}') from None
-    return validate_config(raw)
+        raise Fail(f'{source} is not valid JSON: {error}') from None
 
 
-def validate_config(raw):
-    """Merge `raw` over DEFAULTS key by key and reject bad values."""
-    config = merge(DEFAULTS, raw, '')
-    for key, _, allowed, _ in settings():
-        value = lookup(config, key)
-        if isinstance(allowed, tuple) and callable(allowed[0]):
-            if not allowed[0](value):
-                bad(key, value, allowed[1])
-        elif not any(type(value) is type(choice) and value == choice for choice in allowed):
-            bad(key, value, ', '.join(c if isinstance(c, str) else json.dumps(c) for c in allowed))
+def size(raw):
+    """How many settings a source names: groups count field by field, a list counts once."""
+    return sum(size(v) if isinstance(v, dict) else 1 for v in raw.values())
+
+
+def read_file(name, environ):
+    """Config file `name` as (text, note): from the workspace (GITHUB_WORKSPACE, else the current
+    folder) when it is there, else through the API at GITHUB_SHA (else the default branch)."""
+    path = name.replace('\\', '/')
+    folder = environ.get('GITHUB_WORKSPACE') or os.getcwd()
+    local = Path(folder) / path
+    if local.is_file():
+        return local.read_text(encoding='utf-8-sig'), ''
+    if Path(path).is_absolute():
+        raise Fail(f'config file {name} not found')
+    ref = (environ.get('GITHUB_SHA') or '').strip() or 'HEAD'
+    try:
+        api = Api(environ)
+        blob = api.repository('config file query', FILE_QUERY,
+                              expression=f'{ref}:{PurePosixPath(path)}').get('object') or {}
+    except Fail as error:
+        raise Fail(f'config file {name} not found in {folder}, and fetching it failed: '
+                   f'{error}') from None
+    if not isinstance(blob.get('text'), str):
+        raise Fail(f'config file {name} not found in {folder} or in {api.owner}/{api.name} at '
+                   f'{ref}')
+    return blob['text'].lstrip('\ufeff'), f', fetched at {ref[:7]}'
+
+
+def validate_config(*layers):
+    """Merge each layer over DEFAULTS in turn, field by field (a list is replaced whole), and
+    reject unknown keys and bad values, naming the source. A layer is a (source, raw) pair, or
+    a bare raw value from the config input."""
+    config, names, setters = DEFAULTS, [], {}
+    for layer in layers:
+        source, raw = layer if isinstance(layer, tuple) else (INLINE, layer)
+        config = merge(config, raw, '', source)
+        names.append(source)
+        for key, _, allowed, _ in settings():
+            value = lookup(config, key)
+            if isinstance(allowed, tuple) and callable(allowed[0]):
+                if not allowed[0](value):
+                    bad(key, value, allowed[1], source)
+            elif not any(type(value) is type(choice) and value == choice for choice in allowed):
+                bad(key, value, ', '.join(c if isinstance(c, str) else json.dumps(c)
+                                          for c in allowed), source)
+        setters.update(dict.fromkeys(raw.get('arrows', {}), len(names) - 1))
+    # Checked on the merged settings: the width and the arrow style may come from two sources;
+    # the error names the later one.
     arrows = config['arrows']
     if arrows['width'] is not None and 'thick' in (arrows['style'], arrows['from_external']):
-        bad('arrows.width', arrows['width'], 'null while arrows.style or arrows.from_external '
-            'is thick, as a set width makes thick arrows that width too')
+        later = max(setters.get(k, 0) for k in ('width', 'style', 'from_external'))
+        raise Fail(f'{names[later]}: "arrows.width" is {json.dumps(arrows["width"])}, but a thick '
+                   'arrow is chosen (arrows.style or arrows.from_external); a set width makes '
+                   'thick arrows that width too, so set "arrows.width" to null or choose '
+                   'another arrow style')
     return config
 
 
-def merge(defaults, raw, prefix):
-    """Return `defaults` overlaid with `raw`, falling back per missing key."""
+def merge(defaults, raw, prefix, source=INLINE):
+    """Return `defaults` overlaid with `raw`, keeping each key `raw` leaves out."""
     if not isinstance(raw, dict):
-        bad(prefix.rstrip('.') or '(top level)', raw, 'a JSON object')
+        bad(prefix.rstrip('.') or '(top level)', raw, 'a JSON object', source)
     unknown = sorted(set(raw) - set(defaults))
     if unknown:
-        raise Fail(f'config.json: unknown key "{prefix}{unknown[0]}"; '
+        raise Fail(f'{source}: unknown key "{prefix}{unknown[0]}"; '
                    f'allowed keys: {", ".join(defaults)}')
-    return {key: merge(default, raw.get(key, {}), f'{prefix}{key}.') if isinstance(default, dict)
-            else raw.get(key, default) for key, default in defaults.items()}
+    return {key: merge(default, raw.get(key, {}), f'{prefix}{key}.', source)
+            if isinstance(default, dict) else raw.get(key, default)
+            for key, default in defaults.items()}
 
 
-def bad(key, value, allowed):
-    """Raise a config error naming the key, the bad value and what is allowed."""
-    raise Fail(f'config.json: bad value {json.dumps(value)} for "{key}"; allowed: {allowed}')
+def bad(key, value, allowed, source=INLINE):
+    """Raise a config error naming the source, the key, the bad value and what is allowed."""
+    raise Fail(f'{source}: bad value {json.dumps(value)} for "{key}"; allowed: {allowed}')
 
 
 # ---------- render ----------
@@ -365,8 +426,9 @@ def prefix(item, repo):
     return f'{item["repo"]}#{item["number"]}' if other else f'#{item["number"]}'
 
 
-def render(issues, config):
-    """Return the discussion body for the task issues in `issues`."""
+def render(issues, config, counts=None):
+    """Return the discussion body for the task issues in `issues`; fill `counts`, when given,
+    with the number of boxes and arrows drawn."""
     status = {i['number']: status_of(i, config['labels']['in_progress']) for i in issues}
     tasks = {i['number']: i for i in issues if status[i['number']] != 'hidden'}
     if not tasks:
@@ -388,6 +450,8 @@ def render(issues, config):
             if not internal:
                 nodes[key] = (blocker, 'external')
             edges.add((task_key, key))
+    if counts is not None:
+        counts.update(boxes=len(nodes), arrows=len(edges))
     # The statuses of the closed boxes: done tasks and closed external blockers.
     closed = {s for item, s in nodes.values() if item['state'] == 'CLOSED'}
     # The settings that can still shrink the output, for the size guards' hints.
@@ -583,8 +647,8 @@ class Api:
         """Run one GraphQL document, with TASK_GRAPH_TOKEN when `write`; fail, naming `op`, when
         that is not set, on HTTP errors or on an `errors` array."""
         if write and not self.write_token:
-            raise Fail(f'{op}: TASK_GRAPH_TOKEN is not set. The workflow token cannot edit a '
-                       'discussion. Add a TASK_GRAPH_TOKEN repository secret, see the README.')
+            raise Fail(f'{op}: no token to write with. The workflow token cannot edit a '
+                       "discussion: set the action's token input to one that can, see the README.")
         try:
             response = transport(self.url, self.write_token if write else self.token,
                                  {'query': document, 'variables': variables})
@@ -680,7 +744,7 @@ def issue_record(api, node, repo):
 
 
 def write_discussion(api, discussion, body):
-    """Create or update the graph discussion; return the one-line result."""
+    """Create or update the graph discussion; return (created, updated or unchanged, its number)."""
     repository = api.repository('categories query', CATEGORIES_QUERY)
     category = discussion['category']
     if not repository.get('hasDiscussionsEnabled'):
@@ -695,12 +759,12 @@ def write_discussion(api, discussion, body):
         data = api.query('createDiscussion', CREATE_MUTATION, write=True,
                          repositoryId=repository['id'], categoryId=ids[0],
                          title=discussion['title'], body=body)
-        return f'created discussion #{data["createDiscussion"]["discussion"]["number"]}'
+        return 'created', data['createDiscussion']['discussion']['number']
     if same_body(found.get('body') or '', body) and found.get('title') == discussion['title']:
-        return f'unchanged discussion #{found["number"]}'
+        return 'unchanged', found['number']
     data = api.query('updateDiscussion', UPDATE_MUTATION, write=True, discussionId=found['id'],
                      title=discussion['title'], body=body)
-    return f'updated discussion #{data["updateDiscussion"]["discussion"]["number"]}'
+    return 'updated', data['updateDiscussion']['discussion']['number']
 
 
 def find_discussion(api, category_id):
@@ -723,22 +787,93 @@ def same_body(current, new):
     return current.replace('\r\n', '\n').rstrip() == new.replace('\r\n', '\n').rstrip()
 
 
+def count(n, word, words=None):
+    """'1 box', '2 boxes'."""
+    return f'{n} {word if n == 1 else words or word + "s"}'
+
+
+def issue_counts(issues):
+    """The `issues:` line: task issues, the other issues they wait on, and blocked-by links."""
+    tasks = {(i['repo'].lower(), i['number']) for i in issues}
+    outside = {(b['repo'].lower(), b['number']) for i in issues for b in i['blockedBy']} - tasks
+    links = sum(len(i['blockedBy']) for i in issues)
+    return (f'issues: {count(len(issues), "task")}, {count(len(outside), "outside issue")}, '
+            f'{count(links, "link")}')
+
+
+def switch(environ, name, default):
+    """An on/off input from its variable (`dry-run` is TASK_GRAPH_DRY_RUN): true, false, or empty
+    for `default`."""
+    variable = 'TASK_GRAPH_' + name.upper().replace('-', '_')
+    text = (environ.get(variable) or '').strip()
+    if text not in ('', 'true', 'false'):
+        raise Fail(f'the {name} input ({variable}) must be true or false, not {json.dumps(text)}')
+    return text == 'true' if text else default
+
+
+def append(environ, variable, text):
+    """Add `text` to the file named by `variable` (GITHUB_OUTPUT, GITHUB_STEP_SUMMARY), if set."""
+    if environ.get(variable):
+        with open(environ[variable], 'a', encoding='utf-8', newline='\n') as file:
+            file.write(text)
+
+
 def main(argv=None):
-    """Fetch, render and write; print one result line or one error line."""
+    """Read the settings, fetch, render and write; print a line per stage, then a closing line
+    (or the error line), and write the outputs and the run summary when asked."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
-            stream.reconfigure(encoding='utf-8')
+            stream.reconfigure(encoding='utf-8', newline='\n')
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config-file', metavar='PATH',
+                        help='a JSON settings file (env TASK_GRAPH_CONFIG_FILE)')
+    parser.add_argument('--config', metavar='JSON',
+                        help='inline JSON settings, applied after the file (env TASK_GRAPH_CONFIG)')
     parser.add_argument('--dry-run', action='store_true',
-                        help='print the body and change nothing')
+                        help='print the body and change nothing (env TASK_GRAPH_DRY_RUN)')
     args = parser.parse_args(argv)
+    environ, summary = os.environ, False
+    pick = lambda flag, variable: environ.get(variable) if flag is None else flag
     try:
-        config = load_config()
-        api = Api(os.environ)
-        body = render(fetch_issues(api, config['labels']['task']), config)
-        print(body if args.dry_run else write_discussion(api, config['discussion'], body))
+        summary = switch(environ, 'summary', True)
+        dry_run = args.dry_run or switch(environ, 'dry-run', False)
+        config, sources = load_config(pick(args.config_file, 'TASK_GRAPH_CONFIG_FILE'),
+                                      pick(args.config, 'TASK_GRAPH_CONFIG'), environ)
+        print('config: ' + ', '.join(sources))
+        api = Api(environ)
+        issues = fetch_issues(api, config['labels']['task'])
+        print(issue_counts(issues))
+        counts = {'boxes': 0, 'arrows': 0}
+        body = render(issues, config, counts)
+        print(f'graph: {count(counts["boxes"], "box", "boxes")}, '
+              f'{count(counts["arrows"], "arrow")}')
+        if dry_run:
+            print(body)
+            done = link = 'Done. Dry run, nothing written.'
+            outputs = {'result': 'dry-run', 'changed': 'false', 'discussion-number': '',
+                       'discussion-url': ''}
+        else:
+            result, number = write_discussion(api, config['discussion'], body)
+            print(f'discussion: {result} #{number}')
+            server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
+            url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
+            done, link = f'Done. Task graph: {url}', f'Done. Task graph: [{url}]({url})'
+            outputs = {'result': result, 'changed': str(result != 'unchanged').lower(),
+                       'discussion-number': str(number), 'discussion-url': url}
+        print(done)
+        append(environ, 'GITHUB_OUTPUT', ''.join(f'{k}={v}\n' for k, v in outputs.items()))
+        # The summary shows the graph as the discussion does, or the line standing in for it.
+        chart = re.search(r'^```mermaid\n.*?^```$', body, re.S | re.M)
+        chart = chart[0] if chart else body.split('\n')[1]
+        if summary:
+            append(environ, 'GITHUB_STEP_SUMMARY', f'{link}\n\n{chart}\n')
     except Fail as error:
+        if environ.get('GITHUB_ACTIONS') == 'true':  # a run annotation, escaped as GitHub asks
+            text = str(error).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+            print(f'::error title=Task graph::{text}')
         print(f'error: {error}', file=sys.stderr)
+        if summary:
+            append(environ, 'GITHUB_STEP_SUMMARY', f'error: {error}\n')
         return 1
     return 0
 
