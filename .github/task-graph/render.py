@@ -18,10 +18,10 @@ MAX_EDGES = 500
 MAX_BODY = 65536
 HIDDEN_REASONS = ('NOT_PLANNED', 'DUPLICATE')
 
-# Default status word colour per status: the CSS names nearest GitHub's dark-mode colours for
-# issue states that reach 4.5:1 on the neo-dark theme's box (#2a2020).
-STATUS_COLORS = {'done': 'orchid', 'in_progress': 'goldenrod', 'ready': 'limegreen',
-                 'blocked': 'tomato', 'external': 'darkgray'}
+# Default status word colour per status: CSS names close to GitHub's colours for issue states,
+# picked by eye on the neo-dark theme's box (#2a2020).
+STATUS_COLORS = {'done': 'mediumpurple', 'in_progress': 'goldenrod', 'ready': 'forestgreen',
+                 'blocked': 'firebrick', 'external': 'darkgray'}
 STATUSES = tuple(STATUS_COLORS)
 THEMES = ('default', 'base', 'dark', 'forest', 'neutral', 'neo', 'neo-dark',
           'redux', 'redux-dark', 'redux-color', 'redux-dark-color')
@@ -85,7 +85,7 @@ OPTIONS = (
     ('discussion.category', 'Announcements', TEXT, None),
     ('discussion.title', 'Live dependency graph', TEXT, None),
     ('styles.*.fill', None, or_null(COLOUR), 'css fill:{}'),
-    ('styles.*.border', None, or_null(COLOUR), 'css stroke:{}'),
+    ('styles.*.border', 'lightslategray', or_null(COLOUR), 'css stroke:{}'),
     ('styles.*.text', None, or_null(COLOUR), 'css color:{}'),
     # `.node.<status>` would miss the handDrawn look, whose boxes have class rough-node.
     ('styles.*.status_color', STATUS_COLORS, or_null(COLOUR),

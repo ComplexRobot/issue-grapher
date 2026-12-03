@@ -14,7 +14,7 @@ config:
     curve: basis
   themeVariables:
     fontFamily: "Recursive, Georgia, Arial"
-  themeCSS: "a, a * {text-decoration: none !important} .nodeLabel, .nodeLabel * {color: inherit !important} .done .nodeLabel strong {color: orchid !important} .in_progress .nodeLabel strong {color: goldenrod !important} .ready .nodeLabel strong {color: limegreen !important} .blocked .nodeLabel strong {color: tomato !important} .external .nodeLabel strong {color: darkgray !important}"
+  themeCSS: "a, a * {text-decoration: none !important} .nodeLabel, .nodeLabel * {color: inherit !important} .done .nodeLabel strong {color: mediumpurple !important} .in_progress .nodeLabel strong {color: goldenrod !important} .ready .nodeLabel strong {color: forestgreen !important} .blocked .nodeLabel strong {color: firebrick !important} .external .nodeLabel strong {color: darkgray !important}"
 ---
 flowchart LR
   i2(["`Write design doc
@@ -32,11 +32,11 @@ flowchart LR
   i4 --> i6
   x9 -.-> i6
   linkStyle default stroke:lightslategray
-  classDef done stroke-width:2px
-  classDef in_progress stroke-width:2px
-  classDef ready stroke-width:2px
-  classDef blocked stroke-width:2px
-  classDef external stroke-width:2px,stroke-dasharray:5 5
+  classDef done stroke:lightslategray,stroke-width:2px
+  classDef in_progress stroke:lightslategray,stroke-width:2px
+  classDef ready stroke:lightslategray,stroke-width:2px
+  classDef blocked stroke:lightslategray,stroke-width:2px
+  classDef external stroke:lightslategray,stroke-width:2px,stroke-dasharray:5 5
   class i2 done
   class i3 in_progress
   class i4 ready
@@ -58,11 +58,11 @@ Each box shows the issue's title, with its status written in bold and in color o
 
 | Status word | Color | When |
 |---|---|---|
-| **done** | ![purple](docs/swatches/orchid.svg) purple | The issue is closed |
-| **in-progress** | ![yellow](docs/swatches/goldenrod.svg) yellow | Open and labelled `in-progress` |
-| **ready** | ![green](docs/swatches/limegreen.svg) green | Open, not in progress, and nothing it waits on is still open |
-| **blocked** | ![red](docs/swatches/tomato.svg) red | Open, not in progress, and waiting on at least one open issue |
-| **external** | ![gray](docs/swatches/darkgray.svg) gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| **done** | ![purple](docs/swatches/mediumpurple.svg)&nbsp;purple | The issue is closed |
+| **in-progress** | ![yellow](docs/swatches/goldenrod.svg)&nbsp;yellow | Open and labelled `in-progress` |
+| **ready** | ![green](docs/swatches/forestgreen.svg)&nbsp;green | Open, not in progress, and nothing it waits on is still open |
+| **blocked** | ![red](docs/swatches/firebrick.svg)&nbsp;red | Open, not in progress, and waiting on at least one open issue |
+| **external** | ![gray](docs/swatches/darkgray.svg)&nbsp;gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
 
 An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows.
 
@@ -102,11 +102,11 @@ An unknown setting or a bad value stops the run with a message that names the se
 | `look` | the drawing style: `classic`, `handDrawn`, `neo` | `neo` |
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `LR` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
-| `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's, for all three |
-| `styles.in_progress` | the same, for issues in progress | the theme's |
-| `styles.ready` | the same, for ready issues | the theme's |
-| `styles.blocked` | the same, for blocked issues | the theme's |
-| `styles.external` | the same, for outside issues | the theme's |
+| `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
+| `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
+| `styles.ready` | the same, for ready issues | the same as `styles.done` |
+| `styles.blocked` | the same, for blocked issues | the same as `styles.done` |
+| `styles.external` | the same, for outside issues | the same as `styles.done` |
 
 A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color of `null` leaves it to the theme.
 
@@ -130,7 +130,7 @@ Viewers without Recursive see Georgia, then Arial, as each viewer gets the first
 
 | Each `styles.<status>` | Allowed values | Default |
 |---|---|---|
-| `status_color` | the color of the status word, or `null` for the color of the title. It does nothing while `show_status` is `false` | ![orchid](docs/swatches/orchid.svg) orchid for `done`, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod for `in_progress`, ![limegreen](docs/swatches/limegreen.svg) limegreen for `ready`, ![tomato](docs/swatches/tomato.svg) tomato for `blocked`, ![darkgray](docs/swatches/darkgray.svg) darkgray for `external` |
+| `status_color` | the color of the status word, or `null` for the color of the title. It does nothing while `show_status` is `false` | ![mediumpurple](docs/swatches/mediumpurple.svg) mediumpurple for `done`, ![goldenrod](docs/swatches/goldenrod.svg) goldenrod for `in_progress`, ![forestgreen](docs/swatches/forestgreen.svg) forestgreen for `ready`, ![firebrick](docs/swatches/firebrick.svg) firebrick for `blocked`, ![darkgray](docs/swatches/darkgray.svg) darkgray for `external` |
 | `shape` | `rectangle`, `rounded`, `pill`, `hexagon`, `slanted`, `cylinder`, `framed` | `rounded` for `external`, `pill` for the rest |
 | `border_width` | border thickness in pixels, 1 to 10, or `null` for the theme's | `2` |
 | `border_style` | `solid`, `dashed` | `dashed` for `external`, `solid` for the rest |
