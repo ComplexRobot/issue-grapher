@@ -56,13 +56,13 @@ issue-grapher is a workflow, a small job that GitHub runs for you on its own ser
 
 Each box shows the issue's title, with its status written in bold and in color on the line below.
 
-| Status word | | Color | When |
-|---|---|---|---|
-| **done** | ![purple](docs/swatches/mediumpurple.svg) | purple | The issue is closed |
-| **in-progress** | ![yellow](docs/swatches/goldenrod.svg) | yellow | Open and labeled `in-progress` |
-| **ready** | ![green](docs/swatches/forestgreen.svg) | green | Open, not in progress, and nothing it waits on is still open |
-| **blocked** | ![red](docs/swatches/firebrick.svg) | red | Open, not in progress, and waiting on at least one open issue |
-| **external** | ![gray](docs/swatches/darkgray.svg) | gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
+| Status&nbsp;word | Color&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | When |
+|---|---|---|
+| **done** | <img src="docs/swatches/mediumpurple.svg" alt="purple" width="16" height="16">&nbsp;purple | The issue is closed |
+| **in-progress** | <img src="docs/swatches/goldenrod.svg" alt="yellow" width="16" height="16">&nbsp;yellow | Open and labeled `in-progress` |
+| **ready** | <img src="docs/swatches/forestgreen.svg" alt="green" width="16" height="16">&nbsp;green | Open, not in progress, and nothing it waits on is still open |
+| **blocked** | <img src="docs/swatches/firebrick.svg" alt="red" width="16" height="16">&nbsp;red | Open, not in progress, and waiting on at least one open issue |
+| **external** | <img src="docs/swatches/darkgray.svg" alt="gray" width="16" height="16">&nbsp;gray | An issue that holds up a task but has no `task` label, or lives in another repo. It still counts when deciding whether a task is blocked |
 
 An issue closed as "not planned" or as a duplicate is left off the chart, with its arrows. To leave done issues off too, set `show_done` to `false`.
 
