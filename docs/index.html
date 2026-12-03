@@ -88,6 +88,11 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 .tgp-out details{border:1px solid var(--border);border-radius:8px;background:var(--card)}
 .tgp-out summary{cursor:pointer;padding:6px 10px;font-weight:600}
 .tgp-out pre{margin:0;padding:8px 10px;max-height:260px;overflow:auto;font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;border-top:1px solid var(--border);white-space:pre}
+.tgp-form{border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.tgp-form .tgp-ft{font-weight:600;font-size:13px}
+.tgp-form .tgp-how{margin:0;font-size:12px;color:var(--muted-foreground)}
+.tgp-form pre.tgp-code{border:1px solid var(--border);border-radius:6px;background:var(--card)}
+.tgp-form details{background:var(--page)}
 .tgp ul.diff{margin:0;padding:8px 10px 8px 26px;border-top:1px solid var(--border);font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:220px;overflow:auto}
 .tgp ul.diff .was{color:var(--muted-foreground);text-decoration:line-through}
 </style></head>
@@ -95,9 +100,9 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 <main class="tgp" id="tgp">
   <div class="tgp-head"><h1>issue-grapher settings playground</h1></div>
   <p class="tgp-intro"><a href="https://github.com/ComplexRobot/issue-grapher">issue-grapher</a> draws a repo's task issues as a dependency chart; this page shows what each setting does, on ten sample issues.</p>
-  <p class="tgp-intro">When the chart looks right, copy or download the settings below and save them as a JSON file in your repo and name it in the action's <code>config-file</code> input.</p>
+  <p class="tgp-intro">When the chart looks right, copy the settings you changed into your workflow's <code>config</code> input, or keep all of them in a JSON file of your repo named by the action's <code>config-file</code> input. Both forms are below the chart.</p>
   <p class="tgp-note">The preview uses Mermaid 12.3.0 and the fonts on this device; GitHub's own renderer can differ slightly.</p>
-  <p class="tgp-load" id="tgp-load" hidden>The chart library (Mermaid) could not be loaded from cdn.jsdelivr.net, so there is no preview. The settings, config.json and Mermaid source still work.</p>
+  <p class="tgp-load" id="tgp-load" hidden>The chart library (Mermaid) could not be loaded from cdn.jsdelivr.net, so there is no preview. The settings, the workflow lines, the settings file and the Mermaid source still work.</p>
   <div class="tgp-grid">
     <section class="tgp-view" id="tgp-view">
       <div class="tgp-stage">
@@ -115,13 +120,27 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
       </div>
       <div class="tgp-msg" id="tgp-msg" role="status"></div>
       <div class="tgp-out">
-        <div class="tgp-actions">
-          <button type="button" id="tgp-copy">Copy config.json</button>
-          <button type="button" id="tgp-download">Download config.json</button>
-          <span class="said" id="tgp-said" role="status"></span>
+        <div class="tgp-form" id="tgp-wfform">
+          <div class="tgp-actions">
+            <span class="tgp-ft">For your workflow</span>
+            <button type="button" id="tgp-copywf">Copy these lines</button>
+            <span class="said" id="tgp-saidwf" role="status"></span>
+          </div>
+          <p class="tgp-how" id="tgp-wfhow">Only the settings you changed. Paste these lines into the <code>with:</code> block of the action's step in your workflow, right below the <code>token:</code> line; they are indented to fit the example workflow in the README.</p>
+          <pre class="tgp-code" id="tgp-wf"></pre>
+          <p class="tgp-how" id="tgp-wfnone" hidden>Nothing to add: every setting is at its default, so your workflow needs no <code>config</code> input.</p>
+        </div>
+        <div class="tgp-form" id="tgp-fileform">
+          <div class="tgp-actions">
+            <span class="tgp-ft">As a settings file</span>
+            <button type="button" id="tgp-copy">Copy the file</button>
+            <button type="button" id="tgp-download">Download the file</button>
+            <span class="said" id="tgp-said" role="status"></span>
+          </div>
+          <p class="tgp-how">All settings, changed or not. Save them as a JSON file anywhere in your repo, and name that file in the action's <code>config-file</code> input, for example <code>config-file: .github/graph.json</code>. Settings in <code>config</code>, if you use both, apply on top of the file.</p>
+          <details id="tgp-cfgbox"><summary>The settings file</summary><pre id="tgp-cfg"></pre></details>
         </div>
         <details id="tgp-diffbox"><summary>Changed settings (<span id="tgp-ndiff">0</span>)</summary><ul class="diff" id="tgp-diff"></ul></details>
-        <details id="tgp-cfgbox"><summary>config.json</summary><pre id="tgp-cfg"></pre></details>
         <details id="tgp-srcbox"><summary>Mermaid source</summary><pre id="tgp-src"></pre></details>
       </div>
     </section>
@@ -510,7 +529,32 @@ function tgpMakeGenerator(SPEC) {
       throw e;
     }
   }
-  // config.json text in the repo's layout, as build_playground.py's config_text.
+  // Only the settings that differ from their defaults, groups kept nested (JSON text decides,
+  // so a list equal to its default is no change): what the action's `config` input needs.
+  function changedConfig(config) {
+    return nest(SETTINGS.filter((s) => dumps(lookup(config, s.key)) !== dumps(s.def))
+                        .map((s) => [s.key, lookup(config, s.key)]));
+  }
+  // `changes` (from changedConfig) as lines to paste under `with:` in the workflow step:
+  // `config: |` indented by `pad` spaces, then the JSON two spaces deeper. A group of plain
+  // values is one line, a group of groups one line per group. Empty text when nothing changed.
+  function workflowText(changes, pad) {
+    if (!Object.keys(changes).length) return '';
+    const p = ' '.repeat(pad);
+    const json = (v, ind) => {
+      if (!isDict(v)) return dumps(v);
+      const keys = Object.keys(v);
+      if (!Object.values(v).some(isDict)) return '{ ' + keys.map((k) => dumps(k) + ': ' + dumps(v[k])).join(', ') + ' }';
+      return '{\n' + keys.map((k) => ind + '  ' + dumps(k) + ': ' + json(v[k], ind + '  ')).join(',\n') + '\n' + ind + '}';
+    };
+    const lines = [p + 'config: |'];
+    const top = Object.keys(changes);
+    lines.push(p + '  {');
+    top.forEach((k, i) => lines.push(p + '    ' + dumps(k) + ': ' + json(changes[k], p + '    ') + (i < top.length - 1 ? ',' : '')));
+    lines.push(p + '  }');
+    return lines.join('\n') + '\n';
+  }
+  // The settings file text in the repo's old config.json layout, as build_playground.py's config_text.
   function configText(config) {
     const inline = (o, keys) => keys.map((k) => dumps(k) + ': ' + dumps(o[k])).join(', ');
     const lines = SPEC.configLines;
@@ -534,7 +578,8 @@ function tgpMakeGenerator(SPEC) {
     out.push('}');
     return out.join('\n') + '\n';
   }
-  return { Fail, SETTINGS, DEFAULTS, ROW_OF, validateConfig, checkSetting, mermaidBlock, issuesFor, run, dumps, lookup, configText };
+  return { Fail, SETTINGS, DEFAULTS, ROW_OF, validateConfig, checkSetting, mermaidBlock, issuesFor, run, dumps, lookup, configText,
+           changedConfig, workflowText };
 }
 const SPEC = JSON.parse(document.getElementById('tgp-spec').textContent);
 const SAMPLE = JSON.parse(document.getElementById('tgp-sample').textContent);
@@ -549,7 +594,10 @@ const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-schem
 
 // The one state object; everything on screen is painted from it.
 const S = { cfg: clone(G.DEFAULTS), page: prefersDark ? 'dark' : 'light', fit: 'width', remembered: {},
-            text: null, error: '', drawn: null, drawError: '', ms: null, said: '' };
+            text: null, error: '', drawn: null, drawError: '', ms: null, said: '', saidAt: 'tgp-said' };
+// Where the workflow lines go: `with:` sits 8 spaces deep in the README's example workflow, so
+// `config: |` is 10 spaces deep and its JSON 12.
+const WORKFLOW_PAD = 10;
 
 function getv(key) { return G.lookup(S.cfg, key); }
 function setv(key, value) {
@@ -564,6 +612,7 @@ const DEF = Object.fromEntries(G.SETTINGS.map((s) => [s.key, s.def]));
 const changed = (key) => G.dumps(getv(key)) !== G.dumps(DEF[key]);
 function diffs() { return G.SETTINGS.filter((s) => changed(s.key)).map((s) => s.key); }
 function configText() { return G.configText(S.cfg); }
+function workflowText() { return G.workflowText(G.changedConfig(S.cfg), WORKFLOW_PAD); }
 function seed(a) {
   if (a.base === 'colour') return 'steelblue';
   if (a.base === 'font') return 'Arial';
@@ -767,6 +816,11 @@ function render() {
     $('tgp-' + name).setAttribute('aria-pressed', String(S.page === name));
   }
   $('tgp-cfg').textContent = configText();
+  const wf = workflowText();
+  $('tgp-wf').textContent = wf;
+  $('tgp-wf').hidden = !wf;
+  $('tgp-wfhow').hidden = !wf;
+  $('tgp-wfnone').hidden = !!wf;
   $('tgp-src').textContent = S.text || '';
   $('tgp-ndiff').textContent = ds.length;
   const ul = $('tgp-diff');
@@ -779,11 +833,11 @@ function render() {
     ul.appendChild(li);
   }
   if (!ds.length) ul.appendChild(el('li', '', 'Nothing differs from the defaults.'));
-  for (const id of ['tgp-copy', 'tgp-download']) {
-    $(id).disabled = !!S.error;
+  for (const id of ['tgp-copy', 'tgp-download', 'tgp-copywf']) {
+    $(id).disabled = !!S.error || (id === 'tgp-copywf' && !wf);
     $(id).title = S.error ? 'Fix the error first: render.py would reject these settings' : '';
   }
-  $('tgp-said').textContent = S.said;
+  for (const id of ['tgp-said', 'tgp-saidwf']) $(id).textContent = id === S.saidAt ? S.said : '';
   paintMsg();
   if (!S.error && S.text !== S.drawn && M) {
     clearTimeout(timer);
@@ -820,37 +874,41 @@ async function draw(text) {
   paintMsg();
 }
 
-// ---------- config.json out ----------
-function say(text) { S.said = text; $('tgp-said').textContent = text; }
-async function copyConfig() {
-  const text = configText();
+// ---------- the two forms out: workflow lines, settings file ----------
+function say(text, at) {
+  S.said = text; S.saidAt = at || 'tgp-said';
+  for (const id of ['tgp-said', 'tgp-saidwf']) $(id).textContent = id === S.saidAt ? text : '';
+}
+async function copyText(text, pre, at, done) {
   try {
     await navigator.clipboard.writeText(text);
-    say('Copied config.json.');
+    say(done, at);
   } catch (e) {
     // No clipboard access (an old browser, or not allowed): select the text for Ctrl+C.
-    $('tgp-cfgbox').open = true;
+    if (pre === 'tgp-cfg') $('tgp-cfgbox').open = true;
     const range = document.createRange();
-    range.selectNodeContents($('tgp-cfg'));
+    range.selectNodeContents($(pre));
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
-    say(ok ? 'Copied config.json.' : 'The clipboard is not available here: the text is selected below, press Ctrl+C (Cmd+C on a Mac).');
+    say(ok ? done : 'The clipboard is not available here: the text is selected below, press Ctrl+C (Cmd+C on a Mac).', at);
   }
 }
+function copyConfig() { return copyText(configText(), 'tgp-cfg', 'tgp-said', 'Copied the settings file.'); }
+function copyWorkflow() { return copyText(workflowText(), 'tgp-wf', 'tgp-saidwf', 'Copied the lines for your workflow.'); }
 function downloadConfig() {
   const blob = new Blob([configText()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = el('a');
   a.href = url;
-  a.download = 'config.json';
+  a.download = 'task-graph.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  say('Downloaded config.json.');
+  say('Downloaded the settings file as task-graph.json.');
 }
 
 // ---------- wiring ----------
@@ -860,9 +918,10 @@ function wire() {
   $('tgp-fitw').addEventListener('click', () => { S.fit = 'width'; render(); });
   $('tgp-fith').addEventListener('click', () => { S.fit = 'height'; render(); });
   $('tgp-resetall').addEventListener('click', () => {
-    S.cfg = clone(G.DEFAULTS); S.remembered = {}; S.said = ''; render();
+    S.cfg = clone(G.DEFAULTS); S.remembered = {}; S.said = ''; S.saidAt = 'tgp-said'; render();
   });
   $('tgp-copy').addEventListener('click', copyConfig);
+  $('tgp-copywf').addEventListener('click', copyWorkflow);
   $('tgp-download').addEventListener('click', downloadConfig);
   // A click on a box must not navigate (the boxes are links, as on GitHub).
   $('tgp-preview').addEventListener('click', (e) => {
@@ -874,7 +933,7 @@ if (M) M.initialize({ startOnLoad: false });
 else $('tgp-load').hidden = false;
 buildPanel();
 wire();
-window.__tgp = { S, G, render, configText, diffs };
+window.__tgp = { S, G, render, configText, workflowText, diffs };
 render();
 })();
 </script>
