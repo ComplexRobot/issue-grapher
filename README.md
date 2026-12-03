@@ -106,11 +106,11 @@ To try the settings without editing a file, open the [settings playground](https
 | `direction` | `LR`, `RL`, `TB`, `BT` (left to right, right to left, top to bottom, bottom to top) | `TB` |
 | `show_status` | `true` writes each issue's status in bold under its title, `false` shows the title only | `true` |
 | `show_done` | `true` draws done issues, `false` leaves them and their arrows off the chart, which keeps a big chart small. Done tasks then appear only in the Done table, if `done` is in `page.tables` | `true` |
-| `styles.done` | `fill`, `border` and `text`: the box, border and title color of done issues, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
+| `styles.done` | `fill`, `border` and `text`: the box, border and title color of done tasks, each a color or `null` for the theme's | the theme's fill and text, and a ![lightslategray](docs/swatches/lightslategray.svg) lightslategray border |
 | `styles.in_progress` | the same, for issues in progress | the same as `styles.done` |
 | `styles.ready` | the same, for ready issues | the same as `styles.done` |
 | `styles.blocked` | the same, for blocked issues | the same as `styles.done` |
-| `styles.external` | the same, for outside issues | the same as `styles.done` |
+| `styles.external` | the same, for outside issues, open or closed | the same as `styles.done` |
 
 A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color of `null` leaves it to the theme.
 
@@ -124,7 +124,7 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`. A color
 | `font_size` | text size in pixels, 8 to 40, or `null` for the theme's size | `null` |
 | `show_numbers` | `true` shows the issue number before its title, `false` the title only | `false` |
 | `show_repo` | `true` starts the box of an issue from another repo with that repo's name, such as `PalworldRandomizer` when its owner is your repo's owner and `octocat/Hello-World` when not, and `false` leaves it out. The name is always on its own first line, above the title | `true` |
-| `repo_max` | a whole number, 1 or more. A repo name longer than that is cut in the chart, ending in `…`, and a number on its line is never cut. The name stays on one line, except while `show_status` is `false`, when it can break at a `-` or `/` | `20` |
+| `repo_max` | a whole number, 1 or more. A repo name longer than that is cut in the chart, ending in `…`, and a number on its line is never cut. The name stays on one line, except while `show_status` is `false`, when it can break after a `-` | `20` |
 | `repo_color` | the color of the repo name on a box from another repo. It is gray by default, the same gray as the word `external`. Set another color to change only the repo name, or `null` to use the theme's text color. The number that `show_numbers` adds after the name gets the same color. The title and the status word keep their own colors. It does nothing while `show_status` is `false` | ![darkgray](docs/swatches/darkgray.svg) darkgray |
 | `number_on_own_line` | `true` puts the title on a line under the number. In a box from another repo, the number then joins the repo name on its line, such as `PalworldRandomizer#6`. `false` puts the number before the title, on the title's line. It does nothing while `show_numbers` is `false` | `false` |
 | `title_max` | a whole number, 1 or more. Longer titles are cut to that length in the chart, ending in `…` | `25` |
