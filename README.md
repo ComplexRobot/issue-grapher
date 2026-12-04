@@ -72,7 +72,7 @@ Issues closed as "not planned" or as a duplicate are left off, with their arrows
 2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
 3. Make a token that lets the workflow write the discussion. The workflow's own token cannot.
    - From the repo owner's account, create a fine-grained personal access token for your repo. A token is a key that acts as your account.
-   - Give it the permission **Discussions: Read and write**.
+   - Give it the permissions **Discussions: Read and write** and **Issues: Read-only**.
    - Save it as a repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. A secret is a password the workflow can read.
    - If the token has an expiry date, put a new one in the secret before then.
 4. Add this file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
@@ -146,7 +146,7 @@ jobs:
 
 - Put your file's path in `config-file: path/to/file.json` and in the `push` trigger. That trigger redraws the chart when the file changes.
 - If your default branch is not `main`, write its name in place of `main`.
-- `contents: read` lets the action fetch the file. No checkout step is needed.
+- Your token fetches the file. No checkout step is needed. If your repo is private, also give your token **Contents: Read-only**. `contents: read` lets the workflow's own token fetch it when `token` is empty.
 
 ### Inputs
 
@@ -154,14 +154,13 @@ All inputs are optional.
 
 | Input | What it does | Default |
 |---|---|---|
-| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. With `discussion.history` on, it also reads the log comments. A dry run, or a workflow run that leaves the discussion unchanged, does not need it | empty |
-| `read-token` | The token that reads issues, the discussion, its category and the settings file. See below for blockers in other repos | the workflow's own token |
+| `token` | The token that reads issues and the settings file, and reads and writes the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a workflow run that leaves the discussion unchanged, works without it | the workflow's own token |
 | `config` | Settings as JSON, written in the workflow. Give only the settings you change | empty |
 | `config-file` | The path of a JSON settings file in your repo. No file is read unless you name one | empty |
 | `dry-run` | `true` draws the chart on the summary page and writes nothing. With `summary` set to `false`, the chart is only in the log | `false` |
 | `summary` | `true` puts the link and the chart on the summary page of the workflow run. That is the page that opens when you click a workflow run on the Actions tab. `false` leaves them off | `true` |
 
-A blocker in another repo shows on the chart only if `read-token` can see that repo. For a blocker in another private repo, pass a personal access token as `read-token`. It needs read access to Issues there, and to Issues and Discussions in your repo, plus Contents to fetch a settings file. The workflow's `permissions` then no longer limit what the run can read.
+A blocker in another repo shows on the chart only if `token` can see that repo. For a blocker in another private repo, give your token **Issues: Read-only** there too.
 
 ### Outputs
 

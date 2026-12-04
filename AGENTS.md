@@ -1,5 +1,5 @@
 ## Files
-- `action.yml`: composite action. Inputs `token`, `read-token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. Outputs `result`, `changed`, `discussion-number`, `discussion-url`, and `history-url` only while `discussion.history` is on.
+- `action.yml`: composite action. Inputs `token`, `config`, `config-file`, `dry-run`, `summary` reach `render.py` as env vars through `env:`, never `${{ }}` in a script line. `token` becomes `GITHUB_TOKEN`, or `github.token` when empty. Outputs `result`, `changed`, `discussion-number`, `discussion-url`, and `history-url` only while `discussion.history` is on.
 - `render.py`: one file, Python 3.6 or newer, standard library only. Reads every `task` issue, writes the graph, the outputs and the run summary.
 - `.github/workflows/task-graph.yml`: this repo's graph. Checks out and runs `uses: ./` with no config on the issue events that can change the graph (opened, edited, deleted, transferred, closed, reopened, labeled, unlabeled), on `workflow_dispatch`, and on a push to the default branch that changes `render.py`, `action.yml` or the workflow. `test-action.yml` beside it tests the action, dry runs only.
 - `docs/index.html`: the settings playground page, generated from the `OPTIONS` table in `render.py`. Regenerate it whenever a setting changes, and never edit it by hand.
@@ -42,4 +42,4 @@ This repo has no config file. Defaults are the `OPTIONS` table in `render.py`. S
 An unknown key or a bad value fails the run. The error names the key, the value, what is allowed and the source: the file path, or `config input`. `arrows.width` must be null while an arrow style is `thick`.
 
 ## Permissions
-The action takes the write token, Discussions read and write, as its `token` input, and reads with `read-token`, default `github.token`, except the log comments, which it lists with `token`. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs need no `token`.
+The action reads and writes with its one `token` input, default `github.token`. Writing the discussion needs a token with Discussions read and write. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs work with the default.

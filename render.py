@@ -244,8 +244,8 @@ mutation($discussionId: ID!, $body: String!) {
 # Each discussion.history comment starts with HISTORY_MARKER, then HISTORY_LINE; the comment's
 # own time dates it. Over discussion.history_max the older ones are deleted, but with
 # discussion.history_notice the oldest of them becomes the one notice instead (the NOTICE_MARKER
-# line, then NOTICE). Only comments with a marker at the very start that the write token's
-# account wrote (viewerDidAuthor) count or are touched, so the list is read with that token.
+# line, then NOTICE). Only comments with a marker at the very start that the token's account
+# wrote (viewerDidAuthor) count or are touched.
 HISTORY_MARKER = '<!-- task-graph:history -->'
 HISTORY_LINE = 'The graph at this point:'
 NOTICE_MARKER = '<!-- task-graph:history-notice -->'
@@ -732,12 +732,11 @@ class Api:
     """Where and how to call GitHub's GraphQL API for one repository."""
 
     def __init__(self, environ):
-        self.token = environ.get('GITHUB_TOKEN', '')
-        self.write_token = (environ.get('TASK_GRAPH_TOKEN') or '').strip()
+        self.token = (environ.get('GITHUB_TOKEN') or '').strip()
         repository = environ.get('GITHUB_REPOSITORY', '')
         if not self.token:
-            raise Fail('no token to read with: set the read-token input, or GITHUB_TOKEN on the '
-                       'command line')
+            raise Fail('no token: set the token input, or GITHUB_TOKEN on the command line, to a '
+                       'token that can read issues and discussions')
         if repository.count('/') != 1 or not all(repository.split('/')) or BROKEN.search(repository):
             raise Fail('GITHUB_REPOSITORY must be set as owner/repo')
         if BROKEN.search(environ.get('GITHUB_SERVER_URL') or ''):  # the graph's URL, like the repo
@@ -746,18 +745,15 @@ class Api:
         self.url = environ.get('GITHUB_GRAPHQL_URL') or (
             (environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/') + '/graphql')
 
-    def query(self, op, document, write=False, **variables):
-        """Run one GraphQL document, with TASK_GRAPH_TOKEN when `write`; fail, naming `op`, when
-        that is not set, on HTTP errors or on an `errors` array, adding which token GitHub
-        refused when it refused one."""
-        if write and not self.write_token:
-            raise Fail(f'{op}: no token to write with. The workflow token cannot edit a '
-                       "discussion: set the action's token input to one that can, see the README.")
+    def query(self, op, document, **variables):
+        """Run one GraphQL document; fail, naming `op`, on HTTP errors or on an `errors` array,
+        adding what the token needs when GitHub refused it."""
+        write = document.lstrip().startswith('mutation')
         try:
-            response = transport(self.url, self.write_token if write else self.token,
+            response = transport(self.url, self.token,
                                  {'query': document, 'variables': variables})
         except Fail as error:
-            refused = str(error).endswith(('HTTP 401', 'HTTP 403'))
+            refused = 401 if str(error).endswith('HTTP 401') else str(error).endswith('HTTP 403')
             raise Fail(f'{op}: {error}' + refusal(op, write, refused)) from None
         if not isinstance(response, dict):
             raise Fail(f'{op}: GitHub GraphQL returned a response that is not a JSON object')
@@ -783,16 +779,21 @@ REFUSED_TYPES = ('FORBIDDEN', 'INSUFFICIENT_SCOPES')  # GraphQL error types of a
 
 
 def refusal(op, write, refused):
-    """The sentence added to a call's error when GitHub refused its token: whose and what it
-    needs (a token itself is never printed)."""
+    """The sentence added to a call's error when GitHub refused the token (401: not accepted at
+    all): what it needs (a token itself is never printed)."""
+    whose = 'the token from the token input (GITHUB_TOKEN on the command line)'
     if not refused:
         return ''
+    if refused == 401:
+        return (f'. GitHub did not accept {whose}: it is wrong, expired or revoked, so make a '
+                'new one')
     if write:
-        return ('. GitHub refused the token from the token input (TASK_GRAPH_TOKEN on the '
-                'command line): it needs Discussions read and write on this repo')
-    return ('. GitHub refused the token from the read-token input (GITHUB_TOKEN on the command '
-            'line): it needs read access to issues'
-            + (', discussions and contents' if op == 'config file query' else ' and discussions'))
+        return (f'. GitHub refused {whose}. The workflow token cannot edit a discussion: set '
+                'the token input to a token with Discussions read and write on this repo, see '
+                'the README')
+    return (f'. GitHub refused {whose}: it needs read access to issues'
+            + (', discussions and contents' if op == 'config file query' else ' and discussions')
+            + ", which the workflow's own token gets from the workflow's permissions")
 
 
 def error_text(error):
@@ -916,13 +917,13 @@ def write_discussion(api, discussion, body, log=None, refuse=None):
         raise Fail(refuse)
     if found is None:
         data = api.query('createDiscussion', CREATE_MUTATION if log is None else CREATE_WITH_ID,
-                         write=True, repositoryId=repository['id'], categoryId=ids[0],
+                         repositoryId=repository['id'], categoryId=ids[0],
                          title=discussion['title'], body=body)
         found = data['createDiscussion']['discussion']
         result, number = 'created', found['number']
     else:
-        data = api.query('updateDiscussion', UPDATE_MUTATION, write=True,
-                         discussionId=found['id'], title=discussion['title'], body=body)
+        data = api.query('updateDiscussion', UPDATE_MUTATION, discussionId=found['id'],
+                         title=discussion['title'], body=body)
         result, number = 'updated', data['updateDiscussion']['discussion']['number']
     if log is not None:
         log['id'] = found['id']
@@ -931,8 +932,8 @@ def write_discussion(api, discussion, body, log=None, refuse=None):
 
 def add_comment(api, discussion_id, body):
     """Add `body` as a top-level comment under the discussion; return the comment (id, url)."""
-    data = api.query('addDiscussionComment', COMMENT_MUTATION, write=True,
-                     discussionId=discussion_id, body=body)
+    data = api.query('addDiscussionComment', COMMENT_MUTATION, discussionId=discussion_id,
+                     body=body)
     comment = (data.get('addDiscussionComment') or {}).get('comment') or {}
     if not all(isinstance(comment.get(k), str) and re.fullmatch(r'\S+', comment[k])
                for k in ('id', 'url')):
@@ -946,16 +947,14 @@ def trim_history(api, discussion_id, new_id, keep, show_notice, done=None):
     deleted, whether the notice was updated). With `show_notice` and a limit, the oldest due one
     becomes the notice when there is none, the oldest notice is updated when its text is out of
     date and any other is deleted; otherwise every notice is deleted. Own means written by the
-    write token's account, so the list is read with that token. `done` (a dict), when given,
-    holds the same four as 'gone', 'edited', 'unnoted', 'updated', plus 'kept' (own snapshots
-    left, None before the list), each set as its call succeeds, so a failed call leaves what
-    was done so far."""
+    token's account. `done` (a dict), when given, holds the same four as 'gone', 'edited',
+    'unnoted', 'updated', plus 'kept' (own snapshots left, None before the list), each set as
+    its call succeeds, so a failed call leaves what was done so far."""
     done = {} if done is None else done
     done.update(gone=0, edited=False, unnoted=0, updated=False, kept=None)
     comments, after = [], None
     while True:
-        data = api.query('comments query', COMMENTS_QUERY, write=True, id=discussion_id,
-                         after=after)
+        data = api.query('comments query', COMMENTS_QUERY, id=discussion_id, after=after)
         connection = (data.get('node') or {}).get('comments')
         if connection is None:
             raise Fail('comments query: GitHub GraphQL returned no discussion comments')
@@ -976,21 +975,20 @@ def trim_history(api, discussion_id, new_id, keep, show_notice, done=None):
         'one is' if keep == 1 else f'{keep} are')
     done['kept'] = len(log) + 1
     if edit:
-        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
-                  commentId=due[0]['id'], body=notice)
+        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, commentId=due[0]['id'],
+                  body=notice)
         done.update(edited=True, kept=done['kept'] - 1)
     for snap, comment in ([(True, c) for c in due[1 if edit else 0:]]
                           + [(False, c) for c in notices[1 if wanted else 0:]]):
-        api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
-                  id=comment['id'])
+        api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, id=comment['id'])
         if snap:
             done.update(gone=done['gone'] + 1, kept=done['kept'] - 1)
         else:
             done['unnoted'] += 1
     update = wanted and bool(notices) and not same_body(notices[0].get('body') or '', notice)
     if update:
-        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
-                  commentId=notices[0]['id'], body=notice)
+        api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, commentId=notices[0]['id'],
+                  body=notice)
         done['updated'] = True
     return done['gone'], done['edited'], done['unnoted'], done['updated']
 

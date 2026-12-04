@@ -9,14 +9,10 @@ branding:
 inputs:
   token:
     description: >-
-      A token that can write discussions in this repo, passed from a repository secret (see the
-      README). Needed only when the graph changes and this is not a dry run.
-    required: false
-    default: ''
-  read-token:
-    description: >-
-      The token used to read issues, discussions and the config file. The workflow's own token
-      is enough unless a task is blocked by an issue in a private repo it cannot see.
+      The token for every read and write: the issues, the config file and the discussion. The
+      workflow's own token, used when this is empty, can read this repo but cannot edit a
+      discussion, so pass one with Discussions read and write from a repository secret (see the
+      README).
     required: false
     default: ${{ github.token }}
   config:
@@ -33,8 +29,8 @@ inputs:
     default: ''
   dry-run:
     description: >-
-      Set to true to print the discussion text without writing anything. No write token is
-      needed.
+      Set to true to print the discussion text without writing anything. The workflow's own
+      token is enough.
     required: false
     default: 'false'
   summary:
@@ -67,9 +63,9 @@ runs:
     - id: render
       shell: bash
       # Inputs reach the script only as environment variables, never pasted into the script.
+      # A secret that is not set arrives as an empty token, so the workflow's own one is used.
       env:
-        TASK_GRAPH_TOKEN: ${{ inputs.token }}
-        GITHUB_TOKEN: ${{ inputs.read-token }}
+        GITHUB_TOKEN: ${{ inputs.token || github.token }}
         TASK_GRAPH_CONFIG: ${{ inputs.config }}
         TASK_GRAPH_CONFIG_FILE: ${{ inputs.config-file }}
         TASK_GRAPH_DRY_RUN: ${{ inputs.dry-run }}
