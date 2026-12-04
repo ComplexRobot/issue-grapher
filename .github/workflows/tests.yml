@@ -1,0 +1,472 @@
+name: Tests
+
+# The six checks of tests/run.sh on GitHub's runners, one job each (the playground job runs two),
+# plus the unit suite again with a real Python 3.6 running render.py. The job `changes` reads
+# which files the commit changed and starts only the jobs that read one of them. `unit` always
+# runs, and a run on main runs every job, which also saves the caches that runs on other
+# branches may read. `done` is the one result to wait for.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the pull request whose commit this run tests (digits only)
+        type: string
+        required: false
+        default: ''
+      nonce:
+        description: A word that finds this run again (up to 40 of A-Z, a-z, 0-9 and -)
+        type: string
+        required: false
+        default: ''
+      run_all:
+        description: Run every job, whatever the commit changed
+        type: boolean
+        required: false
+        default: false
+  push:
+    # No path filter: every commit on main is tested in full and saves the caches.
+    branches: [main]
+
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Tests pr={0} {1}', inputs.pr, inputs.nonce) || format('Tests on {0}', github.ref_name) }}
+
+permissions:
+  contents: read
+
+# A newer dispatched run for the same pull request cancels the older one. Runs on main queue.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('tests-{0}', inputs.pr != '' && inputs.pr || github.run_id) || 'tests-main' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  NODE_VERSION: 22.22.2
+  # The patch release too, so a new release cannot change the results unseen.
+  PYTHON_VERSION: 3.14.9
+  # micromamba installs the old Pythons from conda-forge: 3.6 runs render.py (TG_PYTHON), 3.5
+  # and 2.7 are the too-old Pythons of the action step's version check (TG_OLD_PYTHONS).
+  MICROMAMBA_VERSION: 2.10.0-0
+  MICROMAMBA_SHA256: 701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd
+  PY36: 3.6.15=hb7a2778_0_cpython
+  PY35: 3.5.5=h5001a0f_2
+  PY27: 2.7.15=h5a48372_1011_cpython
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      unit: ${{ steps.decide.outputs.unit }}
+      unit-py36: ${{ steps.decide.outputs.unit-py36 }}
+      mermaid: ${{ steps.decide.outputs.mermaid }}
+      markdown: ${{ steps.decide.outputs.markdown }}
+      playground: ${{ steps.decide.outputs.playground }}
+      clicks: ${{ steps.decide.outputs.clicks }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: decide
+        name: Decide which jobs run
+        env:
+          REF: ${{ github.ref }}
+          PR: ${{ inputs.pr }}
+          NONCE: ${{ inputs.nonce }}
+          RUN_ALL: ${{ inputs.run_all }}
+        shell: python3 -B {0}
+        run: |
+          import os
+          import re
+          import subprocess
+          import sys
+
+          # The changed paths that make each job run: the check's own script, the files it
+          # imports or opens, and the files that pin its tools. A pattern is one path, or a
+          # folder ending in /**. A changed path that no list below names runs every job.
+          JOBS = {
+              'unit-py36': ['render.py', 'tests/render_tests.py', 'tests/fixtures.py',
+                            'tests/tools/requirements.txt'],
+              'mermaid': ['render.py', 'tests/check_mermaid.py', 'tests/fixtures.py',
+                          'tests/tools/package.json', 'tests/tools/package-lock.json',
+                          'tests/tools/puppeteer.json'],
+              'markdown': ['render.py', 'tests/check_markdown.py', 'tests/fixtures.py',
+                           'tests/tools/package.json', 'tests/tools/package-lock.json',
+                           'tests/tools/requirements.txt'],
+              'playground': ['render.py', 'playground/build.py', 'playground/check.py',
+                             'playground/check.js', 'tests/check_playground.py'],
+              'clicks': ['render.py', 'playground/build.py', 'tests/check_clicks.py',
+                         'tests/tools/package.json', 'tests/tools/package-lock.json'],
+          }
+          # Read by the unit suite only, which runs on every commit: no other job starts.
+          UNIT_ONLY = ['action.yml', 'AGENTS.md', 'LICENSE', 'README.md', 'docs/swatches/**',
+                       '.github/test-config.json', '.github/workflows/pages.yml',
+                       '.github/workflows/task-graph.yml', '.github/workflows/test-action.yml',
+                       'tests/README.md', 'tests/run.sh']
+          # This workflow, and what git does to every file of the checkout.
+          EVERY_JOB = ['.github/workflows/tests.yml', '.gitattributes']
+
+
+          def covers(pattern, path):
+              if pattern.endswith('/**'):
+                  return path.startswith(pattern[:-2])
+              return path == pattern
+
+
+          def decide(paths):
+              """{job: the changed paths that make it run}. A job with none is skipped."""
+              why = {job: [] for job in JOBS}
+              for path in paths:
+                  jobs = [job for job, patterns in JOBS.items()
+                          if any(covers(p, path) for p in patterns)]
+                  named = jobs or any(covers(p, path) for p in UNIT_ONLY)
+                  if not named or any(covers(p, path) for p in EVERY_JOB):
+                      jobs = list(JOBS)
+                  for job in jobs:
+                      why[job].append(path)
+              return why
+
+
+          def git(*args):
+              return subprocess.run(['git', *args], capture_output=True, check=True).stdout
+
+
+          def main():
+              pr, nonce = os.environ.get('PR', ''), os.environ.get('NONCE', '')
+              if not re.fullmatch(r'[0-9]{0,10}', pr) or not re.fullmatch(r'[A-Za-z0-9-]{0,40}',
+                                                                           nonce):
+                  print('::error title=Tests::the input pr must be digits and nonce at most 40 '
+                        'of A-Z, a-z, 0-9 and -')
+                  sys.exit(1)
+              parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()[1:]
+              if len(parents) > 1:
+                  print(f'::error title=Tests::HEAD has {len(parents)} parents. A tested commit '
+                        'has one, so its change is the diff to its parent.')
+                  sys.exit(1)
+              if os.environ.get('REF') == 'refs/heads/main':
+                  why = {job: ['a run on main runs every job'] for job in JOBS}
+              elif os.environ.get('RUN_ALL') == 'true':
+                  why = {job: ['run_all'] for job in JOBS}
+              elif not parents:
+                  why = {job: ['a commit without a parent'] for job in JOBS}
+              else:
+                  names = git('diff', '--no-renames', '--name-only', '-z', 'HEAD^', 'HEAD')
+                  paths = [os.fsdecode(n) for n in names.split(b'\0') if n]
+                  print(f'{len(paths)} changed paths:', *paths, sep='\n  ')
+                  why = decide(paths)
+              lines = ['unit=true']
+              print('unit: runs on every commit')
+              for job, paths in why.items():
+                  lines.append(f'{job}={"true" if paths else "false"}')
+                  print(f'{job}: ' + (f'runs, for {", ".join(paths[:5])}'
+                                      + (f' and {len(paths) - 5} more' if len(paths) > 5 else '')
+                                      if paths else 'skipped, none of its paths changed'))
+              with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+                  out.write(''.join(line + '\n' for line in lines))
+
+
+          if __name__ == '__main__':
+              main()
+
+  unit:
+    needs: changes
+    if: needs.changes.outputs.unit == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install PyYAML and cmarkgfm
+        run: python3 -m pip install --disable-pip-version-check --no-compile -r tests/tools/requirements.txt
+      - id: pythons
+        uses: actions/cache@v6
+        with:
+          path: ~/conda-pythons
+          key: conda-pythons-${{ runner.os }}-${{ runner.arch }}-${{ env.MICROMAMBA_VERSION }}-${{ env.PY36 }}-${{ env.PY35 }}-${{ env.PY27 }}
+      - name: Install Python 3.6, 3.5 and 2.7 with micromamba
+        if: steps.pythons.outputs.cache-hit != 'true'
+        run: |
+          mm="$RUNNER_TEMP/micromamba"
+          curl -fsSL --retry 3 -o "$mm" \
+            "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-linux-64"
+          echo "$MICROMAMBA_SHA256  $mm" | sha256sum -c -
+          chmod +x "$mm"
+          export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/mamba-root"
+          for env in "py36 $PY36" "py35 $PY35" "py27 $PY27"; do
+            set -- $env
+            "$mm" create --yes --quiet --override-channels -c conda-forge \
+              --prefix "$HOME/conda-pythons/$1" "python=$2"
+          done
+      - name: Point the suite at the old Pythons
+        run: |
+          for v in 3.6 3.5 2.7; do
+            "$HOME/conda-pythons/py${v/./}/bin/python" -c 'import sys; print(sys.version)'
+          done
+          echo "TG_OLD_PYTHONS=$HOME/conda-pythons/py27/bin/python:$HOME/conda-pythons/py35/bin/python" >> "$GITHUB_ENV"
+      - name: Unit suite
+        working-directory: tests
+        run: |
+          status=0
+          python3 -B -m unittest -v render_tests 2>&1 | tee "$RUNNER_TEMP/check.log" || status=$?
+          # A test that cannot run skips and says NOT RUN. Here every one must run.
+          if grep -n 'NOT RUN' "$RUNNER_TEMP/check.log"; then
+            echo '::error title=unit::the log says NOT RUN: a test that must run here was skipped'
+            status=1
+          fi
+          exit "$status"
+
+  unit-py36:
+    needs: changes
+    if: needs.changes.outputs.unit-py36 == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install PyYAML and cmarkgfm
+        run: python3 -m pip install --disable-pip-version-check --no-compile -r tests/tools/requirements.txt
+      - id: pythons
+        uses: actions/cache@v6
+        with:
+          path: ~/conda-pythons
+          key: conda-pythons-${{ runner.os }}-${{ runner.arch }}-${{ env.MICROMAMBA_VERSION }}-${{ env.PY36 }}-${{ env.PY35 }}-${{ env.PY27 }}
+      - name: Install Python 3.6, 3.5 and 2.7 with micromamba
+        if: steps.pythons.outputs.cache-hit != 'true'
+        run: |
+          mm="$RUNNER_TEMP/micromamba"
+          curl -fsSL --retry 3 -o "$mm" \
+            "https://github.com/mamba-org/micromamba-releases/releases/download/$MICROMAMBA_VERSION/micromamba-linux-64"
+          echo "$MICROMAMBA_SHA256  $mm" | sha256sum -c -
+          chmod +x "$mm"
+          export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/mamba-root"
+          for env in "py36 $PY36" "py35 $PY35" "py27 $PY27"; do
+            set -- $env
+            "$mm" create --yes --quiet --override-channels -c conda-forge \
+              --prefix "$HOME/conda-pythons/$1" "python=$2"
+          done
+      - name: Point the suite at the old Pythons
+        run: |
+          for v in 3.6 3.5 2.7; do
+            "$HOME/conda-pythons/py${v/./}/bin/python" -c 'import sys; print(sys.version)'
+          done
+          echo "TG_OLD_PYTHONS=$HOME/conda-pythons/py27/bin/python:$HOME/conda-pythons/py35/bin/python" >> "$GITHUB_ENV"
+          # The suite itself needs 3.7 or newer. Python 3.6 only runs render.py in it.
+          echo "TG_PYTHON=$HOME/conda-pythons/py36/bin/python" >> "$GITHUB_ENV"
+      - name: Unit suite, render.py on Python 3.6
+        working-directory: tests
+        run: |
+          status=0
+          python3 -B -m unittest -v render_tests 2>&1 | tee "$RUNNER_TEMP/check.log" || status=$?
+          if grep -n 'NOT RUN' "$RUNNER_TEMP/check.log"; then
+            echo '::error title=unit-py36::the log says NOT RUN: a test that must run here was skipped'
+            status=1
+          fi
+          exit "$status"
+
+  mermaid:
+    needs: changes
+    if: needs.changes.outputs.mermaid == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - id: modules
+        uses: actions/cache@v6
+        with:
+          path: tests/tools/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('tests/tools/package-lock.json') }}
+      - id: browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-browser-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/tools/package-lock.json') }}
+      - name: Install the Node packages
+        if: steps.modules.outputs.cache-hit != 'true'
+        working-directory: tests/tools
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Download the browser that puppeteer pins
+        if: steps.browser.outputs.cache-hit != 'true'
+        working-directory: tests/tools
+        run: node node_modules/puppeteer/install.mjs
+      - name: Mermaid check
+        working-directory: tests
+        run: |
+          status=0
+          python3 -B check_mermaid.py 2>&1 | tee "$RUNNER_TEMP/check.log" || status=$?
+          if grep -n 'NOT RUN' "$RUNNER_TEMP/check.log"; then
+            echo '::error title=mermaid::the log says NOT RUN: a part of the check did not run'
+            status=1
+          fi
+          exit "$status"
+
+  markdown:
+    needs: changes
+    if: needs.changes.outputs.markdown == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Install PyYAML and cmarkgfm
+        run: python3 -m pip install --disable-pip-version-check --no-compile -r tests/tools/requirements.txt
+      - id: modules
+        uses: actions/cache@v6
+        with:
+          path: tests/tools/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('tests/tools/package-lock.json') }}
+      - name: Install the Node packages
+        if: steps.modules.outputs.cache-hit != 'true'
+        working-directory: tests/tools
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Markdown check
+        working-directory: tests
+        run: |
+          status=0
+          python3 -B check_markdown.py 2>&1 | tee "$RUNNER_TEMP/check.log" || status=$?
+          # cmark-gfm missing makes the check say NOT RUN and test with marked only.
+          if grep -n 'NOT RUN' "$RUNNER_TEMP/check.log"; then
+            echo '::error title=markdown::the log says NOT RUN: a part of the check did not run'
+            status=1
+          fi
+          exit "$status"
+
+  playground:
+    needs: changes
+    if: needs.changes.outputs.playground == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - name: Playground builds the same page twice
+        working-directory: tests
+        run: python3 -B check_playground.py
+      - name: Equivalence of the page's JavaScript with render.py
+        working-directory: tests
+        run: python3 -B ../playground/check.py
+
+  clicks:
+    needs: changes
+    if: needs.changes.outputs.clicks == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - id: modules
+        uses: actions/cache@v6
+        with:
+          path: tests/tools/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ env.NODE_VERSION }}-${{ hashFiles('tests/tools/package-lock.json') }}
+      - id: browser
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-browser-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/tools/package-lock.json') }}
+      - name: Install the Node packages
+        if: steps.modules.outputs.cache-hit != 'true'
+        working-directory: tests/tools
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Download the browser that puppeteer pins
+        if: steps.browser.outputs.cache-hit != 'true'
+        working-directory: tests/tools
+        run: node node_modules/puppeteer/install.mjs
+      - name: Click every box of the preview
+        working-directory: tests
+        run: python3 -B check_clicks.py
+
+  done:
+    needs: [changes, unit, unit-py36, mermaid, markdown, playground, clicks]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed, or was skipped because changes said so
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        shell: python3 -B {0}
+        run: |
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ['NEEDS'])
+          wanted = needs['changes'].get('outputs') or {}
+          bad = [] if needs['changes']['result'] == 'success' else ['changes']
+          print(f"changes: {needs['changes']['result']}")
+          for job, need in needs.items():
+              if job == 'changes':
+                  continue
+              said = wanted.get(job, 'nothing')
+              ok = need['result'] == 'success' or need['result'] == 'skipped' and said == 'false'
+              print(f"{job}: {need['result']}, changes said {said}{'' if ok else '  <- not ok'}")
+              if not ok:
+                  bad.append(job)
+          if bad:
+              print(f"::error title=Tests::not passed: {', '.join(bad)}")
+              sys.exit(1)

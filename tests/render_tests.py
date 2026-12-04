@@ -5701,7 +5701,7 @@ class ReadFailureTests(unittest.TestCase):
                           TASK_GRAPH_CONFIG_FILE='c.json', GITHUB_WORKSPACE='')
 
     def test_nested_too_deeply(self):
-        deep = '[' * 100000
+        deep = '[' * 1000000
         self.run_fail('config input is JSON nested too deeply to read', TASK_GRAPH_CONFIG=deep)
         self.run_fail('deep.json is JSON nested too deeply to read', {'deep.json': deep},
                       TASK_GRAPH_CONFIG_FILE='deep.json')
@@ -5790,7 +5790,7 @@ class ReadFailureTests(unittest.TestCase):
 
     def test_real_process_shows_no_traceback(self):
         ws = workspace(self, {'latin1.json': b'{"x":"\xe9"}', 'dir.json/x': '{}',
-                              'deep.json': '[' * 100000})
+                              'deep.json': '[' * 1000000})
         env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'PYTHONDONTWRITEBYTECODE': '1',
                'GITHUB_TOKEN': TOKEN, 'GITHUB_REPOSITORY': fx.REPO, 'GITHUB_WORKSPACE': ws,
                'GITHUB_ACTIONS': 'true', 'GITHUB_GRAPHQL_URL': 'http://127.0.0.1:9/graphql'}
@@ -5800,7 +5800,6 @@ class ReadFailureTests(unittest.TestCase):
                 ({'TASK_GRAPH_CONFIG_FILE': 'dir.json'}, 'config file dir.json cannot be read: it is '
                                                          'a folder'),
                 ({'TASK_GRAPH_CONFIG_FILE': 'deep.json'}, 'deep.json is JSON nested too deeply to read'),
-                ({'TASK_GRAPH_CONFIG': '[' * 100000}, 'config input is JSON nested too deeply to read'),
                 ({'TASK_GRAPH_CONFIG_FILE': 'C:\\x.json'}, 'config file C:\\x.json not found, and '
                                                            'only a path inside the repo can be fetched')):
             run = subprocess.run([PYTHON, '-B', str(RENDER_PY), '--dry-run'],
@@ -9053,6 +9052,338 @@ class HiddenBlockerFailureTests(unittest.TestCase):
                                           f'discussion-url={self.URL}\nhistory-url=https://'),
                         output)
 
+
+
+TESTS_WORKFLOW = REPO_DIR / '.github/workflows/tests.yml'
+
+
+class TestsWorkflowTests(unittest.TestCase):
+    """The Tests workflow, .github/workflows/tests.yml, runs the checks of run.sh on ubuntu-24.04
+    runners. Its job `changes` starts only the jobs whose inputs the commit changed; `done` is
+    green only when each job passed or was skipped because `changes` said so."""
+    JOBS = ['changes', 'unit', 'unit-py36', 'mermaid', 'markdown', 'playground', 'clicks', 'done']
+    # The changed paths that start each skippable job: what its check reads, traced from the
+    # imports and file reads of the check scripts and of playground/build.py and check.py.
+    PATHS = {
+        # TG_PYTHON only changes which Python runs render.py; the suite and fixtures drive it.
+        'unit-py36': ['render.py', 'tests/render_tests.py', 'tests/fixtures.py',
+                      'tests/tools/requirements.txt'],
+        'mermaid': ['render.py', 'tests/check_mermaid.py', 'tests/fixtures.py',
+                    'tests/tools/package.json', 'tests/tools/package-lock.json',
+                    'tests/tools/puppeteer.json'],
+        'markdown': ['render.py', 'tests/check_markdown.py', 'tests/fixtures.py',
+                     'tests/tools/package.json', 'tests/tools/package-lock.json',
+                     'tests/tools/requirements.txt'],
+        'playground': ['render.py', 'playground/build.py', 'playground/check.py',
+                       'playground/check.js', 'tests/check_playground.py'],
+        # check_clicks.py launches puppeteer with its own arguments, not puppeteer.json.
+        'clicks': ['render.py', 'playground/build.py', 'tests/check_clicks.py',
+                   'tests/tools/package.json', 'tests/tools/package-lock.json'],
+    }
+    UNIT_ONLY = ['action.yml', 'AGENTS.md', 'LICENSE', 'README.md', 'docs/swatches/**',
+                 '.github/test-config.json', '.github/workflows/pages.yml',
+                 '.github/workflows/task-graph.yml', '.github/workflows/test-action.yml',
+                 'tests/README.md', 'tests/run.sh']
+    EVERY_JOB = ['.github/workflows/tests.yml', '.gitattributes']
+
+    def workflow(self):
+        load = yaml_loader()
+        if load is None:
+            self.skipTest('PyYAML not installed: YAML parse NOT RUN')
+        return load(TESTS_WORKFLOW.read_text(encoding='utf-8'))
+
+    def step(self, job, key, value):
+        return [s for s in self.workflow()['jobs'][job]['steps'] if s.get(key) == value][0]
+
+    def changes(self):
+        """The `changes` script's names: JOBS, UNIT_ONLY, EVERY_JOB, decide, ... (main not run)."""
+        names = {'__name__': 'tests_workflow_changes'}
+        exec(compile(self.step('changes', 'id', 'decide')['run'], 'tests.yml', 'exec'), names)
+        return names
+
+    def tracked(self):
+        return subprocess.run(['git', '-C', str(REPO_DIR), 'ls-files', '-z'], capture_output=True,
+                              text=True, check=True).stdout.split('\0')[:-1]
+
+    def test_triggers_and_inputs(self):
+        wf = self.workflow()
+        self.assertEqual(wf['name'], 'Tests')
+        # push names main only and has no path filter: no trial branch trigger is left in.
+        self.assertEqual(wf['on']['push'], {'branches': ['main']})
+        self.assertEqual(list(wf['on']), ['workflow_dispatch', 'push'])
+        self.assertEqual(wf['on']['workflow_dispatch'], {'inputs': {
+            'pr': {'description': 'The number of the pull request whose commit this run tests '
+                                  '(digits only)',
+                   'type': 'string', 'required': False, 'default': ''},
+            'nonce': {'description': 'A word that finds this run again (up to 40 of A-Z, a-z, '
+                                     '0-9 and -)',
+                      'type': 'string', 'required': False, 'default': ''},
+            'run_all': {'description': 'Run every job, whatever the commit changed',
+                        'type': 'boolean', 'required': False, 'default': False}}})
+        self.assertEqual(TESTS_WORKFLOW.read_text(encoding='utf-8').count('trial/'), 0)
+
+    def test_run_name_permissions_and_concurrency(self):
+        wf = self.workflow()
+        self.assertEqual(wf['run-name'], "${{ github.event_name == 'workflow_dispatch' && "
+                         "format('Tests pr={0} {1}', inputs.pr, inputs.nonce) || "
+                         "format('Tests on {0}', github.ref_name) }}")
+        self.assertEqual(wf['permissions'], {'contents': 'read'})
+        for job in wf['jobs'].values():
+            self.assertNotIn('permissions', job)
+        self.assertEqual(wf['concurrency'], {
+            'group': "${{ github.event_name == 'workflow_dispatch' && format('tests-{0}', "
+                     "inputs.pr != '' && inputs.pr || github.run_id) || 'tests-main' }}",
+            'cancel-in-progress': "${{ github.event_name == 'workflow_dispatch' }}"})
+
+    def test_jobs_runners_and_pinned_tools(self):
+        wf = self.workflow()
+        self.assertEqual(list(wf['jobs']), self.JOBS)
+        self.assertEqual(wf['env']['NODE_VERSION'], '22.22.2')
+        self.assertEqual(wf['env']['PYTHON_VERSION'], '3.14.9')
+        self.assertEqual(wf['env']['PYTHONDONTWRITEBYTECODE'], '1')
+        allowed = {'actions/checkout@v7', 'actions/setup-python@v7', 'actions/setup-node@v7',
+                   'actions/cache@v6'}
+        for name, job in wf['jobs'].items():
+            with self.subTest(job=name):
+                self.assertEqual(job['runs-on'], 'ubuntu-24.04')
+                self.assertLessEqual(job['timeout-minutes'], 30)
+                steps = job['steps']
+                self.assertLessEqual({s['uses'] for s in steps if 'uses' in s}, allowed)
+                if name != 'done':  # done reads the other jobs' results only
+                    # The suite reads old commits and lists tracked files: a full clone.
+                    self.assertEqual(steps[0], {'uses': 'actions/checkout@v7', 'with': {
+                        'fetch-depth': 0, 'persist-credentials': False}})
+                self.assertEqual([s for s in steps if s.get('uses') == 'actions/checkout@v7'],
+                                 [] if name == 'done' else [steps[0]])
+                for step in steps:
+                    self.assertNotIn('${{', step.get('run', ''))
+                    if step.get('uses') == 'actions/setup-node@v7':
+                        self.assertEqual(step['with'], {'node-version': '${{ env.NODE_VERSION }}',
+                                                        'package-manager-cache': False})
+                    if step.get('uses') == 'actions/setup-python@v7':
+                        self.assertEqual(step['with'],
+                                         {'python-version': '${{ env.PYTHON_VERSION }}'})
+                    if 'pip install' in step.get('run', ''):
+                        self.assertIn('-r tests/tools/requirements.txt', step['run'])
+                    if 'npm ' in step.get('run', ''):
+                        self.assertEqual((step['run'], step['working-directory']),
+                                         ('npm ci --no-audit --no-fund', 'tests/tools'))
+
+    def test_each_check_runs_its_script(self):
+        jobs = self.workflow()['jobs']
+        runs = {name: '\n'.join(s.get('run', '') for s in job['steps'])
+                for name, job in jobs.items()}
+        self.assertIn('python3 -B -m unittest -v render_tests', runs['unit'])
+        self.assertIn('python3 -B -m unittest -v render_tests', runs['unit-py36'])
+        self.assertIn('echo "TG_PYTHON=$HOME/conda-pythons/py36/bin/python" >> "$GITHUB_ENV"',
+                      runs['unit-py36'])
+        self.assertNotIn('TG_PYTHON=', runs['unit'])
+        for name in ('unit', 'unit-py36'):
+            self.assertIn('echo "TG_OLD_PYTHONS=$HOME/conda-pythons/py27/bin/python:'
+                          '$HOME/conda-pythons/py35/bin/python" >> "$GITHUB_ENV"', runs[name])
+        self.assertIn('python3 -B check_mermaid.py', runs['mermaid'])
+        self.assertIn('python3 -B check_markdown.py', runs['markdown'])
+        self.assertIn('python3 -B check_playground.py', runs['playground'])
+        self.assertIn('python3 -B ../playground/check.py', runs['playground'])
+        self.assertIn('python3 -B check_clicks.py', runs['clicks'])
+
+    def test_micromamba_and_caches_are_pinned(self):
+        wf = self.workflow()
+        self.assertEqual({k: wf['env'][k] for k in ('MICROMAMBA_VERSION', 'MICROMAMBA_SHA256',
+                                                    'PY36', 'PY35', 'PY27')}, {
+            'MICROMAMBA_VERSION': '2.10.0-0',
+            'MICROMAMBA_SHA256': '701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd',
+            'PY36': '3.6.15=hb7a2778_0_cpython', 'PY35': '3.5.5=h5001a0f_2',
+            'PY27': '2.7.15=h5a48372_1011_cpython'})
+        lock = "${{ hashFiles('tests/tools/package-lock.json') }}"
+        keys = {'~/conda-pythons': 'conda-pythons-${{ runner.os }}-${{ runner.arch }}-'
+                                   '${{ env.MICROMAMBA_VERSION }}-${{ env.PY36 }}-'
+                                   '${{ env.PY35 }}-${{ env.PY27 }}',
+                'tests/tools/node_modules': 'node-modules-${{ runner.os }}-${{ runner.arch }}-'
+                                            'node${{ env.NODE_VERSION }}-' + lock,
+                '~/.cache/puppeteer': 'puppeteer-browser-${{ runner.os }}-${{ runner.arch }}-'
+                                      + lock}
+        caches = {'unit': ['~/conda-pythons'], 'unit-py36': ['~/conda-pythons'],
+                  'mermaid': ['tests/tools/node_modules', '~/.cache/puppeteer'],
+                  'markdown': ['tests/tools/node_modules'], 'playground': [],
+                  'clicks': ['tests/tools/node_modules', '~/.cache/puppeteer'],
+                  'changes': [], 'done': []}
+        for name, job in wf['jobs'].items():
+            with self.subTest(job=name):
+                found = [s['with'] for s in job['steps'] if s.get('uses') == 'actions/cache@v6']
+                self.assertEqual(found, [{'path': p, 'key': keys[p]} for p in caches[name]])
+                text = '\n'.join(s.get('run', '') for s in job['steps'])
+                if '~/conda-pythons' in caches[name]:
+                    install = self.step(name, 'name', 'Install Python 3.6, 3.5 and 2.7 with '
+                                                      'micromamba')
+                    self.assertEqual(install['if'], "steps.pythons.outputs.cache-hit != 'true'")
+                    self.assertIn('echo "$MICROMAMBA_SHA256  $mm" | sha256sum -c -',
+                                  install['run'])
+                    self.assertIn('releases/download/$MICROMAMBA_VERSION/micromamba-linux-64',
+                                  install['run'])
+                    self.assertIn('--override-channels -c conda-forge', install['run'])
+                if '~/.cache/puppeteer' in caches[name]:
+                    self.assertIn('node node_modules/puppeteer/install.mjs', text)
+                    self.assertEqual(self.step(name, 'name', 'Download the browser that '
+                                               'puppeteer pins')['if'],
+                                     "steps.browser.outputs.cache-hit != 'true'")
+
+    def test_each_job_waits_for_changes_and_its_output(self):
+        jobs = self.workflow()['jobs']
+        self.assertEqual(jobs['changes']['outputs'], {
+            job: '${{ steps.decide.outputs.%s }}' % job for job in self.JOBS[1:-1]})
+        for name in self.JOBS[1:-1]:
+            with self.subTest(job=name):
+                self.assertEqual(jobs[name]['needs'], 'changes')
+                self.assertEqual(jobs[name]['if'], f"needs.changes.outputs.{name} == 'true'")
+        self.assertEqual(jobs['done']['needs'], self.JOBS[:-1])
+        self.assertEqual(jobs['done']['if'], 'always()')
+
+    def test_path_rules(self):
+        rules = self.changes()
+        self.assertEqual(rules['JOBS'], self.PATHS)
+        self.assertEqual(rules['UNIT_ONLY'], self.UNIT_ONLY)
+        self.assertEqual(rules['EVERY_JOB'], self.EVERY_JOB)
+
+    def test_every_tracked_file_is_covered_by_a_rule(self):
+        # A new file must be put on a list on purpose. Until then `changes` runs every job.
+        rules = self.changes()
+        patterns = [p for ps in rules['JOBS'].values() for p in ps]
+        patterns += rules['UNIT_ONLY'] + rules['EVERY_JOB']
+        names = self.tracked()
+        self.assertIn('.github/workflows/tests.yml', names)
+        self.assertIn(SUITE, names)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertTrue(any(rules['covers'](p, name) for p in patterns), name)
+        # Each pattern names a tracked file, so no list holds a typo.
+        for pattern in patterns:
+            with self.subTest(pattern=pattern):
+                self.assertTrue(any(rules['covers'](pattern, n) for n in names), pattern)
+
+    def test_which_jobs_a_change_starts(self):
+        decide = self.changes()['decide']
+        every = set(self.PATHS)
+        cases = {('README.md',): set(), ('docs/swatches/done.svg', 'AGENTS.md'): set(),
+                 ('action.yml',): set(), ('.github/workflows/test-action.yml',): set(),
+                 ('render.py',): every, ('.github/workflows/tests.yml',): every,
+                 ('.gitattributes',): every,
+                 # Named by no list: every job, so nothing new is skipped unseen.
+                 ('tests/new_helper.py',): every, ('docs/page.html',): every,
+                 ('playground/new.js',): every, ('.github/workflows/new.yml',): every,
+                 ('README.md', 'tests/check_clicks.py'): {'clicks'},
+                 ('playground/check.js',): {'playground'},
+                 ('playground/build.py',): {'playground', 'clicks'},
+                 ('tests/fixtures.py',): {'unit-py36', 'mermaid', 'markdown'},
+                 ('tests/render_tests.py',): {'unit-py36'},
+                 ('tests/tools/requirements.txt',): {'unit-py36', 'markdown'},
+                 ('tests/tools/puppeteer.json',): {'mermaid'},
+                 ('tests/tools/package-lock.json',): {'mermaid', 'markdown', 'clicks'}}
+        for paths, jobs in cases.items():
+            with self.subTest(paths=paths):
+                why = decide(list(paths))
+                self.assertEqual(set(why), every)
+                self.assertEqual({job for job, hit in why.items() if hit}, jobs)
+
+    def run_changes(self, repo, **env):
+        script = self.step('changes', 'id', 'decide')['run']
+        out = Path(repo).parent / 'output'
+        out.write_text('')
+        run = subprocess.run([sys.executable, '-B', '-c', script], cwd=repo, capture_output=True,
+                             text=True, env={**os.environ, 'GITHUB_OUTPUT': str(out),
+                                             'REF': 'refs/heads/agent/candidate/x', 'PR': '',
+                                             'NONCE': '', 'RUN_ALL': 'false', **env})
+        return run.returncode, out.read_text(), run.stdout
+
+    def test_changes_script_on_real_commits(self):
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+                            '-c', 'commit.gpgsign=false', *args], cwd=repo, check=True,
+                           capture_output=True)
+        def outputs(**want):
+            return ''.join(f'{job}={want.get(job, "false")}\n'
+                           for job in ['unit', *self.PATHS]).replace('unit=false', 'unit=true')
+        every = outputs(**dict.fromkeys(self.PATHS, 'true'))
+        with tempfile.TemporaryDirectory(prefix='tg-changes-') as tmp:
+            repo = Path(tmp, 'repo')
+            repo.mkdir()
+            git('init', '-q', '-b', 'main')
+            for name in ('render.py', 'README.md', 'tests/check_clicks.py'):
+                Path(repo, name).parent.mkdir(exist_ok=True)
+                Path(repo, name).write_text('x\n')
+            git('add', '-A')
+            git('commit', '-q', '-m', 'root')
+            # A commit without a parent runs everything.
+            self.assertEqual(self.run_changes(repo)[:2], (0, every))
+            Path(repo, 'README.md').write_text('y\n')
+            git('commit', '-q', '-am', 'docs')
+            self.assertEqual(self.run_changes(repo)[:2], (0, outputs()))
+            self.assertEqual(self.run_changes(repo, REF='refs/heads/main')[:2], (0, every))
+            self.assertEqual(self.run_changes(repo, RUN_ALL='true')[:2], (0, every))
+            self.assertEqual(self.run_changes(repo, PR='12', NONCE='a-Z9')[:2], (0, outputs()))
+            for bad in ({'PR': '1;x'}, {'PR': '$(id)'}, {'NONCE': 'a b'}, {'NONCE': 'x' * 41}):
+                with self.subTest(bad=bad):
+                    self.assertEqual(self.run_changes(repo, **bad)[:2], (1, ''))
+            # A rename lists both names, so moving render.py away still runs every job.
+            git('mv', 'render.py', 'renamed.py')
+            git('commit', '-q', '-m', 'move')
+            self.assertEqual(self.run_changes(repo)[:2], (0, every))
+            git('checkout', '-q', '-b', 'side', 'HEAD^')
+            Path(repo, 'tests/check_clicks.py').write_text('z\n')
+            git('commit', '-q', '-am', 'clicks')
+            self.assertEqual(self.run_changes(repo)[:2], (0, outputs(clicks='true')))
+            # A merge commit: its change has no one parent to compare with.
+            git('merge', '-q', '--no-edit', 'main')
+            code, out, stdout = self.run_changes(repo)
+            self.assertEqual((code, out), (1, ''))
+            self.assertIn('HEAD has 2 parents', stdout)
+
+    def test_not_run_fails_the_check_steps(self):
+        # Each step that runs the unit suite, mermaid or markdown fails when its log says
+        # NOT RUN, even if the check itself exits 0, and keeps the check's own failure.
+        jobs = self.workflow()['jobs']
+        steps = {name: [s['run'] for s in jobs[name]['steps'] if 'NOT RUN' in s.get('run', '')]
+                 for name in ('unit', 'unit-py36', 'mermaid', 'markdown')}
+        with tempfile.TemporaryDirectory(prefix='tg-notrun-') as tmp:
+            Path(tmp, 'python3').write_text('#!/bin/sh\nprintf "%s\\n" "$OUT"\nexit "$CODE"\n')
+            Path(tmp, 'python3').chmod(0o755)
+            for name, scripts in steps.items():
+                self.assertEqual(len(scripts), 1, name)
+                for out, code, want in (('Ran 9 tests\nOK', '0', 0), ('Ran 9 tests\nFAILED', '1', 1),
+                                        ("skipped 'x NOT RUN'\nOK (skipped=1)", '0', 1)):
+                    with self.subTest(job=name, out=out):
+                        run = subprocess.run(
+                            ['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', scripts[0]],
+                            cwd=tmp, capture_output=True, text=True,
+                            env={'PATH': f'{tmp}:/usr/bin:/bin', 'RUNNER_TEMP': tmp, 'OUT': out,
+                                 'CODE': code})
+                        self.assertEqual(run.returncode, want, run.stdout + run.stderr)
+
+    def test_done_needs_each_job_passed_or_skipped_on_purpose(self):
+        script = self.step('done', 'name', 'Every job passed, or was skipped because changes '
+                                           'said so')['run']
+        self.assertEqual(self.step('done', 'name', 'Every job passed, or was skipped because '
+                                   'changes said so')['env'], {'NEEDS': '${{ toJSON(needs) }}'})
+
+        def done(changes='success', said=None, **results):
+            said = said if said is not None else {job: 'true' for job in self.JOBS[1:-1]}
+            needs = {'changes': {'result': changes, 'outputs': said}}
+            needs.update({job: {'result': results.get(job.replace('-', '_'), 'success'),
+                                'outputs': {}} for job in self.JOBS[1:-1]})
+            return subprocess.run([sys.executable, '-B', '-c', script], capture_output=True,
+                                  text=True, env={**os.environ, 'NEEDS': json.dumps(needs)})
+        skipped = {job: 'false' for job in self.JOBS[1:-1]}
+        skipped['unit'] = 'true'
+        cases = [({}, 0),
+                 ({'said': skipped, **{j.replace('-', '_'): 'skipped' for j in self.PATHS}}, 0),
+                 ({'mermaid': 'skipped'}, 1), ({'unit_py36': 'failure'}, 1),
+                 ({'clicks': 'cancelled'}, 1), ({'unit': 'skipped', 'said': skipped}, 1),
+                 ({'changes': 'failure', 'said': {}, 'unit': 'skipped'}, 1),
+                 ({'changes': 'failure', 'said': {}}, 1)]
+        for kwargs, want in cases:
+            with self.subTest(case=kwargs):
+                run = done(**kwargs)
+                self.assertEqual(run.returncode, want, run.stdout + run.stderr)
 
 
 class PlaygroundWorkflowTests(unittest.TestCase):

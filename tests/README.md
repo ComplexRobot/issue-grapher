@@ -10,6 +10,25 @@ cd tests && sh run.sh
 
 This runs all six checks. Each one runs even if an earlier one fails. The run ends with one summary line per check and exits 1 if any failed. It took 5 to 15 minutes on a 2-core machine.
 
+## On GitHub: the Tests workflow
+
+`.github/workflows/tests.yml` runs the same checks on `ubuntu-24.04` runners. It starts on every push to `main` and on `workflow_dispatch` with the inputs `pr`, `nonce` and `run_all`. The job `changes` lists the files the commit changed against its one parent and starts only the jobs that read one of them. A commit with two parents fails there.
+
+| Job | Runs when one of these changed |
+|---|---|
+| `unit` | Always. The suite reads every tracked file |
+| `unit-py36` | `render.py`, `tests/render_tests.py`, `tests/fixtures.py`, `tests/tools/requirements.txt` |
+| `mermaid` | `render.py`, `tests/check_mermaid.py`, `tests/fixtures.py`, `tests/tools/package.json`, `tests/tools/package-lock.json`, `tests/tools/puppeteer.json` |
+| `markdown` | `render.py`, `tests/check_markdown.py`, `tests/fixtures.py`, `tests/tools/package.json`, `tests/tools/package-lock.json`, `tests/tools/requirements.txt` |
+| `playground` | `render.py`, `playground/build.py`, `playground/check.py`, `playground/check.js`, `tests/check_playground.py` |
+| `clicks` | `render.py`, `playground/build.py`, `tests/check_clicks.py`, `tests/tools/package.json`, `tests/tools/package-lock.json` |
+| `done` | Always. Red unless each job passed or was skipped because `changes` said so |
+
+- The workflow itself and `.gitattributes` start every job. So does a run on `main`, a dispatch with `run_all`, and any path that no list in the `changes` step names, so a new file is never skipped unseen. Files only the suite reads, such as `README.md`, `AGENTS.md` and `docs/swatches/`, start `unit` alone.
+- A unit test fails when a tracked file is on no list. When you add a file, add it to the list of each job that reads it, or to `UNIT_ONLY`, in the `changes` step and in `TestsWorkflowTests`.
+- `unit-py36` runs the suite with `TG_PYTHON` set to a conda-forge Python 3.6. Both unit jobs get Python 3.5 and 2.7 as `TG_OLD_PYTHONS`. The unit jobs, `mermaid` and `markdown` fail when their log says `NOT RUN`.
+- Pinned: Node 22.22.2, Python 3.14.9, the packages of `tools/`, micromamba by version and sha256, and each old Python by version and build. `tools/node_modules` and Chromium are cached by the hash of `tools/package-lock.json`, the old Pythons by their pins in the workflow. A run reads only caches saved on its own branch or on `main`.
+
 ## Run one test
 
 ```
