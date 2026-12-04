@@ -75,24 +75,32 @@ runs:
         TASK_GRAPH_DRY_RUN: ${{ inputs.dry-run }}
         TASK_GRAPH_SUMMARY: ${{ inputs.summary }}
       # Run each name, not just look it up: on Windows python3 can be a store stub that fails.
-      # The version checks are code any Python runs, even 2.4, which cannot read render.py.
+      # One check prints the version, and ` ok` after it only on 3.6 or newer, so a name that
+      # prints nothing is not taken. It is code any Python runs, 2.7 too, which cannot read
+      # render.py. Neither run gets input (render.py reads none), so a wrapper that waits
+      # for some cannot hang the step.
       run: |
         python= found= broken=
         for name in python3 python; do
-          if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
-            python=$name
-            break
-          elif version=$("$name" -c 'import sys; sys.stdout.write(sys.version.split()[0])' 2>/dev/null); then
+          if out=$("$name" -c 'import sys; new = sys.version_info >= (3, 6); sys.stdout.write(sys.version.split()[0] + new * " ok")' </dev/null 2>/dev/null); then
             # The last line only, after any banner a wrapper prints, and only if it looks like a version.
-            version=${version%$'\r'} version=${version##*[$'\r\n']}
-            case $version in ''|*[!0-9A-Za-z.+_-]*) version=unknown ;; esac
-            found="${found:+$found and }$name is $version"
+            out=${out%$'\r'} out=${out##*[$'\r\n']} version=${out% ok}
+            case $version in *[!0-9A-Za-z.+_-]*) version= ;; esac
+            if [ -n "$version" ] && [ "$out" = "$version ok" ]; then
+              python=$name
+              break
+            fi
+            case $version in
+              [0-2].*|3.[0-5]|3.[0-5][!0-9]*) found="${found:+$found and }$name is $version" ;;
+              [0-9]*.*) broken="${broken:+$broken and }$name ($version)" ;;
+              *) broken="${broken:+$broken and }$name" ;;
+            esac
           elif command -v "$name" >/dev/null; then
             broken="${broken:+$broken and }$name"
           fi
         done
         if [ -z "$python" ] && [ -z "$found" ] && [ -n "$broken" ]; then
-          echo "::error title=Task graph::No working Python found. $broken on the PATH did not run. Add actions/setup-python before this step."
+          echo "::error title=Task graph::No working Python found. $broken on the PATH did not pass the version check. Add actions/setup-python before this step."
           exit 1
         elif [ -z "$python" ] && [ -z "$found" ]; then
           echo '::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
@@ -101,4 +109,4 @@ runs:
           echo "::error title=Task graph::Python 3.6 or newer is needed, but $found. Add actions/setup-python before this step."
           exit 1
         fi
-        "$python" "$GITHUB_ACTION_PATH/render.py"
+        "$python" "$GITHUB_ACTION_PATH/render.py" </dev/null

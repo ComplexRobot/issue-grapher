@@ -1060,7 +1060,10 @@ def main(argv=None):
     for name in ('stdout', 'stderr'):
         stream = getattr(sys, name)
         if hasattr(stream, 'reconfigure'):
-            stream.reconfigure(encoding='utf-8', newline='\n')
+            try:  # a detached or closed stream is left as it is
+                stream.reconfigure(encoding='utf-8', newline='\n')
+            except ValueError:
+                pass
             continue
         # Python 3.6: a UTF-8 stream is kept, unless it is the one Python opened on Windows,
         # which writes \n as \r\n. So a second main() keeps the wrapper the first one made.
