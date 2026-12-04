@@ -81,7 +81,11 @@ def names(choices):
 
 COLOUR = (lambda v: isinstance(v, str) and bool(COLOR_RE.fullmatch(v))
           and v not in RESERVED_COLOURS, 'a hex color such as #1f2937 or a CSS color name')
-TEXT = (lambda v: isinstance(v, str) and bool(v.strip()), 'a non-empty string')
+# A lone surrogate: half a character (a JSON `\udcff`, or bytes that are not UTF-8 in the
+# environment), which no UTF-8 output can hold.
+BROKEN = re.compile('[\ud800-\udfff]')
+TEXT = (lambda v: isinstance(v, str) and bool(v.strip()) and not BROKEN.search(v),
+        'a non-empty string')
 FONT = (lambda v: isinstance(v, str) and bool(FONT_RE.fullmatch(v)),
         'font names such as Arial, Helvetica: letters, digits and spaces, split by commas')
 
@@ -728,8 +732,10 @@ class Api:
         if not self.token:
             raise Fail('no token to read with: set the read-token input, or GITHUB_TOKEN on the '
                        'command line')
-        if repository.count('/') != 1 or not all(repository.split('/')):
+        if repository.count('/') != 1 or not all(repository.split('/')) or BROKEN.search(repository):
             raise Fail('GITHUB_REPOSITORY must be set as owner/repo')
+        if BROKEN.search(environ.get('GITHUB_SERVER_URL') or ''):  # the graph's URL, like the repo
+            raise Fail('GITHUB_SERVER_URL is not valid UTF-8')
         self.owner, self.name = repository.split('/')
         self.url = environ.get('GITHUB_GRAPHQL_URL') or (
             (environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/') + '/graphql')
@@ -796,6 +802,12 @@ def error_text(error):
     return f'{text} ({", ".join(details)})' if details else text
 
 
+# Each backslash escape of a JSON text, one at a time so `\\` is skipped whole; group 1 is a
+# surrogate escape that is not half of a pair (a pair is one character, kept).
+LONE_ESCAPE = re.compile(r'\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}'
+                         r'|(u[dD][89a-fA-F][0-9a-fA-F]{2})|.)', re.S)
+
+
 def transport(url, token, payload):
     """POST a GraphQL payload with urllib and return the decoded JSON."""
     request = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST')
@@ -804,7 +816,9 @@ def transport(url, token, payload):
     request.add_header('User-Agent', 'task-graph')
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            return json.loads(response.read().decode('utf-8'))
+            # A lone surrogate escape (a title's `\udcff`) as U+FFFD, so the body stays UTF-8.
+            return json.loads(LONE_ESCAPE.sub(lambda m: '\\ufffd' if m[1] else m[0],
+                                              response.read().decode('utf-8')))
     except urllib.error.HTTPError as error:
         raise Fail(f'GitHub GraphQL returned HTTP {error.code}' + rate_limit(error)) from None
     except OSError as error:
