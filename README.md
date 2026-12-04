@@ -317,6 +317,8 @@ Like the post, a log comment holds at most 65,536 characters. If the comment wou
 
 `action.yml` defines the action and runs `render.py`. [AGENTS.md](AGENTS.md) has the commands and a preview that writes nothing.
 
+The tests are in [tests/](tests). A change to the action and the change to its tests go in the same commit. [tests/README.md](tests/README.md) says how to run one test or all six checks, and what each needs.
+
 ## Notes
 
 - A chart too big for the post fails every run, dry runs included.

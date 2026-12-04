@@ -1,0 +1,14 @@
+{
+  "name": "issue-grapher-test-tools",
+  "private": true,
+  "description": "The Node tools the checks in tests/ use. Install with npm ci in this folder.",
+  "dependencies": {
+    "@mermaid-js/mermaid-cli": "12.2.0",
+    "marked": "18.4.0",
+    "mermaid": "12.3.0",
+    "puppeteer": "25.19.0"
+  },
+  "overrides": {
+    "mermaid": "12.3.0"
+  }
+}
