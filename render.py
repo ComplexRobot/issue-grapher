@@ -930,13 +930,18 @@ def add_comment(api, discussion_id, body):
     return comment
 
 
-def trim_history(api, discussion_id, new_id, keep, show_notice):
+def trim_history(api, discussion_id, new_id, keep, show_notice, done=None):
     """Keep the newest `keep` own history comments, counting the new one `new_id`; return (how
     many older ones were deleted, whether the oldest became the notice, how many notices were
     deleted, whether the notice was updated). With `show_notice` and a limit, the oldest due one
     becomes the notice when there is none, the oldest notice is updated when its text is out of
     date and any other is deleted; otherwise every notice is deleted. Own means written by the
-    write token's account, so the list is read with that token."""
+    write token's account, so the list is read with that token. `done` (a dict), when given,
+    holds the same four as 'gone', 'edited', 'unnoted', 'updated', plus 'kept' (own snapshots
+    left, None before the list), each set as its call succeeds, so a failed call leaves what
+    was done so far."""
+    done = {} if done is None else done
+    done.update(gone=0, edited=False, unnoted=0, updated=False, kept=None)
     comments, after = [], None
     while True:
         data = api.query('comments query', COMMENTS_QUERY, write=True, id=discussion_id,
@@ -959,17 +964,25 @@ def trim_history(api, discussion_id, new_id, keep, show_notice):
     edit = wanted and bool(due) and not notices  # the oldest becomes the notice, atop the log
     notice = wanted and NOTICE_MARKER + '\n' + NOTICE.format(
         'one is' if keep == 1 else f'{keep} are')
+    done['kept'] = len(log) + 1
     if edit:
         api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
                   commentId=due[0]['id'], body=notice)
-    for comment in due[1 if edit else 0:] + notices[1 if wanted else 0:]:
+        done.update(edited=True, kept=done['kept'] - 1)
+    for snap, comment in ([(True, c) for c in due[1 if edit else 0:]]
+                          + [(False, c) for c in notices[1 if wanted else 0:]]):
         api.query('deleteDiscussionComment', DELETE_COMMENT_MUTATION, write=True,
                   id=comment['id'])
+        if snap:
+            done.update(gone=done['gone'] + 1, kept=done['kept'] - 1)
+        else:
+            done['unnoted'] += 1
     update = wanted and bool(notices) and not same_body(notices[0].get('body') or '', notice)
     if update:
         api.query('updateDiscussionComment', EDIT_COMMENT_MUTATION, write=True,
                   commentId=notices[0]['id'], body=notice)
-    return len(due) - edit, edit, len(notices) - (1 if wanted and notices else 0), update
+        done['updated'] = True
+    return done['gone'], done['edited'], done['unnoted'], done['updated']
 
 
 def find_discussion(api, category_id):
@@ -1094,20 +1107,24 @@ def main(argv=None):
                                       f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
                 log['url'], keep = comment['url'], config['discussion']['history_max']
                 print(one_line('history: added ' + log['url']))
-                show_notice = config['discussion']['history_notice']
-                gone, edited, unnoted, updated = trim_history(api, log['id'], comment['id'],
-                                                              keep, show_notice)
-                if gone:
-                    print(f'history: deleted {count(gone, "older comment")}, {keep} kept')
-                notes = ['turned the oldest comment into the cleanup note'] * edited
-                if unnoted:  # a second notice while one is wanted, else every notice
-                    notes.append(f'removed {count(unnoted, "extra cleanup note")}'
-                                 if show_notice and keep is not None else
-                                 'removed the cleanup note' if unnoted == 1 else
-                                 f'removed {unnoted} cleanup notes')
-                notes += ['updated the cleanup note'] * updated
-                if notes:
-                    print('history: ' + ', '.join(notes))
+                show_notice, done = config['discussion']['history_notice'], {}
+                try:
+                    trim_history(api, log['id'], comment['id'], keep, show_notice, done)
+                finally:  # also when a call fails: what was done before it, then the error
+                    gone, unnoted = done.get('gone'), done.get('unnoted')
+                    if gone:
+                        print(f'history: deleted {count(gone, "older comment")}, '
+                              f'{done["kept"]} kept')
+                    notes = ['turned the oldest comment into the cleanup note'] * bool(
+                        done.get('edited'))
+                    if unnoted:  # a second notice while one is wanted, else every notice
+                        notes.append(f'removed {count(unnoted, "extra cleanup note")}'
+                                     if show_notice and keep is not None else
+                                     'removed the cleanup note' if unnoted == 1 else
+                                     f'removed {unnoted} cleanup notes')
+                    notes += ['updated the cleanup note'] * bool(done.get('updated'))
+                    if notes:
+                        print('history: ' + ', '.join(notes))
             server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
             url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
             done, link = f'Done. Task graph: {url}', f'Done. Task graph: [{url}]({url})'
