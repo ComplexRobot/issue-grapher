@@ -647,7 +647,7 @@ function tgpMakeGenerator(SPEC) {
     if (!steps.length) return SPEC.tooBig;
     return 'To shorten it, ' + [steps.slice(0, -1).join(', '), steps[steps.length - 1]].filter(Boolean).join(' or ') + '.';
   }
-  // The sample with its in-progress label renamed to labels.in_progress (as build_playground.py).
+  // The sample with its in-progress label renamed to labels.in_progress (as playground/build.py).
   function issuesFor(config, sample) {
     const label = config.labels.in_progress;
     return sample.map((i) => ({ ...i, labels: i.labels.map((x) => (x === SPEC.sampleLabel ? label : x)) }));
@@ -687,7 +687,7 @@ function tgpMakeGenerator(SPEC) {
     lines.push(p + '  }');
     return lines.join('\n') + '\n';
   }
-  // The settings file text in the repo's old config.json layout, as build_playground.py's config_text.
+  // The settings file text in the repo's old config.json layout, as playground/build.py's config_text.
   function configText(config) {
     const inline = (o, keys) => keys.map((k) => dumps(k) + ': ' + dumps(o[k])).join(', ');
     const lines = SPEC.configLines;

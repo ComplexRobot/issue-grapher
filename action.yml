@@ -24,7 +24,8 @@ inputs:
   config-file:
     description: >-
       Path to a JSON settings file in this repo, for example .github/graph.json. Read from
-      the checkout if there is one, otherwise from the repo at the commit that started the run.
+      the checkout if there is one, otherwise from the repo at the run's commit, which for
+      issue events is the newest commit on the default branch.
     required: false
     default: ''
   dry-run:
