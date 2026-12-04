@@ -28,8 +28,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      - id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
       # The action from this checkout, so a change to it redraws with the new code. No config:
       # the showcase graph uses the built-in defaults.
       - uses: ./
         with:
-          token: ${{ secrets.TASK_GRAPH_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}

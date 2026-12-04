@@ -72,7 +72,7 @@ Issues closed as "not planned" or as a duplicate are left off, with their arrows
 2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
 3. Make a token that lets the workflow write the discussion. The workflow's own token cannot.
    - From the repo owner's account, create a fine-grained personal access token for your repo. A token is a key that acts as your account.
-   - Give it the permissions **Discussions: Read and write** and **Issues: Read-only**.
+   - Give it the permissions **Discussions: Read and write** and **Issues: Read-only**. A GitHub App token works too, with the same access.
    - Save it as a repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. A secret is a password the workflow can read.
    - If the token has an expiry date, put a new one in the secret before then.
 4. Add this file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:

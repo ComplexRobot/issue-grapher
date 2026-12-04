@@ -42,4 +42,4 @@ This repo has no config file. Defaults are the `OPTIONS` table in `render.py`. S
 An unknown key or a bad value fails the run. The error names the key, the value, what is allowed and the source: the file path, or `config input`. `arrows.width` must be null while an arrow style is `thick`.
 
 ## Permissions
-The action reads and writes with its one `token` input, default `github.token`. Writing the discussion needs a token with Discussions read and write. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, and passes the `TASK_GRAPH_TOKEN` secret as `token`. Dry runs and unchanged runs work with the default.
+The action reads and writes with its one `token` input, default `github.token`. Writing the discussion needs a token with Discussions read and write. This repo's workflow declares `issues: read`, `discussions: read` and `contents: read`, makes a GitHub App token from the `APP_CLIENT_ID` variable and the `APP_PRIVATE_KEY` secret, and passes it as `token`. Dry runs and unchanged runs work with the default.
