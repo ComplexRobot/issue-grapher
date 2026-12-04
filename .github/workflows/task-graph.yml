@@ -10,20 +10,18 @@ on:
     paths: [render.py, action.yml, .github/workflows/task-graph.yml]
 
 permissions:
-  issues: read
-  discussions: read
-  # For the checkout, which brings the action itself.
+  # For the checkout, which brings the action itself. The App token does every read and write.
   contents: read
 
 concurrency:
-  # A push to another branch gets a group of its own, so its skipped run cancels nothing.
-  group: ${{ github.event_name == 'push' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) && github.run_id || 'task-graph' }}
+  # A run on another branch gets a group of its own, so its skipped run cancels nothing.
+  group: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) && github.run_id || 'task-graph' }}
   cancel-in-progress: true
 
 jobs:
   render:
-    # A push redraws the graph only on the default branch, whatever its name.
-    if: github.event_name != 'push' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Only issue events and runs on the default branch, whatever its name, redraw the graph.
+    if: github.event_name == 'issues' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -33,6 +31,9 @@ jobs:
         with:
           client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # Only what the run uses. It names no config-file, so it reads no contents.
+          permission-discussions: write
+          permission-issues: read
       # The action from this checkout, so a change to it redraws with the new code. No config:
       # the showcase graph uses the built-in defaults.
       - uses: ./
