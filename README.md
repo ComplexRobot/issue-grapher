@@ -321,4 +321,4 @@ Like the post, a log comment holds at most 65,536 characters. If the comment wou
 
 - A chart too big for the post fails every run, dry runs included.
 - If you add a checkout step to the workflow from step 4, also add `contents: read` under `permissions`. Without it, the checkout fails in a private repo.
-- If a run fails after it wrote the discussion, the step fails, but the outputs are set. Unless `summary` is `false`, the run summary shows the error and the link.
+- If a run fails after it wrote the discussion, the step fails, but the outputs are set. Unless `summary` is `false`, the run summary shows the error, the link and any warning.
