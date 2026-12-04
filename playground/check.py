@@ -31,9 +31,10 @@ bp.build(WORK / 'page.html', emit_js=WORK / 'js')
 
 
 def node(*args):
-    """check.js over the temp folder's files; its JSON output."""
+    """check.js over the temp folder's files; its JSON output. Node's stderr is not captured,
+    so its own error shows if the JavaScript throws."""
     return json.loads(subprocess.run(['node', str(HERE / 'check.js'), str(WORK), *args],
-                                     capture_output=True, text=True, check=True).stdout)
+                                     stdout=subprocess.PIPE, text=True, check=True).stdout)
 
 
 r = bp.load_render()
