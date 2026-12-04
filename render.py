@@ -825,12 +825,14 @@ def refusal(op, write, refused, own=False):
     whose = 'the token from the token input (GITHUB_TOKEN on the command line)'
     if not refused:
         return ''
-    if refused == 401:
-        return (f'. GitHub did not accept {whose}: it is wrong, expired or revoked, so make a '
-                'new one')
     if own:
         whose = ("the workflow's own token, which the action uses when the token input is empty "
                  'or not given')
+    if refused == 401:  # the workflow's own token lasts only while its job runs, at most 24 hours
+        return (f'. GitHub did not accept {whose}: it expires when its job ends or after at most '
+                '24 hours, so run the workflow again' if own else
+                f'. GitHub did not accept {whose}: it is wrong, expired or revoked, so make a '
+                'new one')
     if write:
         return (f'. GitHub refused {whose}. It cannot edit a discussion: set the token input to a '
                 'token with Discussions read and write on this repo, see the README' if own else
