@@ -66,6 +66,8 @@ runs:
       # A secret that is not set arrives as an empty token, so the workflow's own one is used.
       env:
         GITHUB_TOKEN: ${{ inputs.token || github.token }}
+        # true when that is the workflow's own token, so a refusal can say what it cannot do.
+        TASK_GRAPH_USES_WORKFLOW_TOKEN: ${{ !inputs.token || inputs.token == github.token }}
         TASK_GRAPH_CONFIG: ${{ inputs.config }}
         TASK_GRAPH_CONFIG_FILE: ${{ inputs.config-file }}
         TASK_GRAPH_DRY_RUN: ${{ inputs.dry-run }}

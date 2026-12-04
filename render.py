@@ -2,6 +2,7 @@
 """Draw the repo's task issues as a Mermaid graph in one generated discussion."""
 import argparse
 import html
+import http.client
 import io
 import json
 import os
@@ -779,6 +780,7 @@ class Api:
         if BROKEN.search(environ.get('GITHUB_SERVER_URL') or ''):  # the graph's URL, like the repo
             raise Fail('GITHUB_SERVER_URL is not valid UTF-8')
         self.owner, self.name = repository.split('/')
+        self.own = environ.get('TASK_GRAPH_USES_WORKFLOW_TOKEN') == 'true'
         self.url = environ.get('GITHUB_GRAPHQL_URL') or (
             (environ.get('GITHUB_API_URL') or 'https://api.github.com').rstrip('/') + '/graphql')
 
@@ -791,7 +793,7 @@ class Api:
                                  {'query': document, 'variables': variables})
         except Fail as error:
             refused = 401 if str(error).endswith('HTTP 401') else str(error).endswith('HTTP 403')
-            raise Fail(f'{op}: {error}' + refusal(op, write, refused)) from None
+            raise Fail(f'{op}: {error}' + refusal(op, write, refused, self.own)) from None
         if not isinstance(response, dict):
             raise Fail(f'{op}: GitHub GraphQL returned a response that is not a JSON object')
         if response.get('errors'):
@@ -799,7 +801,7 @@ class Api:
             refused = any(isinstance(e, dict) and (e.get('type') in REFUSED_TYPES or str(
                 e.get('message')).startswith('Resource not accessible')) for e in errors)
             raise Fail(f'{op}: GitHub GraphQL errors: ' + '; '.join(map(error_text, errors))
-                       + refusal(op, write, refused))
+                       + refusal(op, write, refused, self.own))
         if not isinstance(response.get('data'), dict):
             raise Fail(f'{op}: GitHub GraphQL returned no data')
         return response['data']
@@ -815,22 +817,27 @@ class Api:
 REFUSED_TYPES = ('FORBIDDEN', 'INSUFFICIENT_SCOPES')  # GraphQL error types of a refused token
 
 
-def refusal(op, write, refused):
+def refusal(op, write, refused, own=False):
     """The sentence added to a call's error when GitHub refused the token (401: not accepted at
-    all): what it needs (a token itself is never printed)."""
+    all): what it needs (a token itself is never printed). `own`: the token is the workflow's
+    own (action.yml says so in TASK_GRAPH_USES_WORKFLOW_TOKEN), which no workflow can let edit
+    a discussion; any other token can be given what it lacks."""
     whose = 'the token from the token input (GITHUB_TOKEN on the command line)'
     if not refused:
         return ''
     if refused == 401:
         return (f'. GitHub did not accept {whose}: it is wrong, expired or revoked, so make a '
                 'new one')
+    if own:
+        whose = ("the workflow's own token, which the action uses when the token input is empty "
+                 'or not given')
     if write:
-        return (f'. GitHub refused {whose}. The workflow token cannot edit a discussion: set '
-                'the token input to a token with Discussions read and write on this repo, see '
-                'the README')
+        return (f'. GitHub refused {whose}. It cannot edit a discussion: set the token input to a '
+                'token with Discussions read and write on this repo, see the README' if own else
+                f'. GitHub refused {whose}: it needs Discussions read and write on this repo')
     return (f'. GitHub refused {whose}: it needs read access to issues'
             + (', discussions and contents' if op == 'config file query' else ' and discussions')
-            + ", which the workflow's own token gets from the workflow's permissions")
+            + (", which it gets from the workflow's permissions" if own else ''))
 
 
 def error_text(error):
@@ -854,21 +861,34 @@ LONE_ESCAPE = re.compile(r'\\(?:u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-
 
 def transport(url, token, payload):
     """POST a GraphQL payload with urllib and return the decoded JSON."""
-    request = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST')
-    request.add_header('Authorization', f'bearer {token}')
-    request.add_header('Content-Type', 'application/json')
-    request.add_header('User-Agent', 'task-graph')
     try:
+        request = urllib.request.Request(url, data=json.dumps(payload).encode(), method='POST')
+        request.add_header('Authorization', f'bearer {token}')
+        request.add_header('Content-Type', 'application/json')
+        request.add_header('User-Agent', 'task-graph')
         with urllib.request.urlopen(request, timeout=60) as response:
-            # A lone surrogate escape (a title's `\udcff`) as U+FFFD, so the body stays UTF-8.
-            return json.loads(LONE_ESCAPE.sub(lambda m: '\\ufffd' if m[1] else m[0],
-                                              response.read().decode('utf-8')))
+            text = response.read()
     except urllib.error.HTTPError as error:
         raise Fail(f'GitHub GraphQL returned HTTP {error.code}' + rate_limit(error)) from None
     except OSError as error:
         raise Fail(f'GitHub GraphQL request failed: {getattr(error, "reason", error)}') from None
+    except http.client.HTTPException as error:  # a reply cut off, or not HTTP at all
+        name, text = type(error).__name__, str(error)  # IncompleteRead's text names it already
+        raise Fail('GitHub GraphQL request failed: '
+                   + (text if text.startswith(name) else f'{name}: {text}')) from None
+    except ValueError as error:  # it cannot be sent: a header can hold no line break and only
+        # Latin-1 (never print the token, not even in part), and the address must be a URL
+        raise Fail('GitHub GraphQL request failed: ' + (
+            'the token (the token input, or GITHUB_TOKEN on the command line) contains '
+            'characters that cannot be sent' if re.search('[^\x00-\t\x0b\x0c\x0e-\xff]', token)
+            else f'the address {url} cannot be used: {error}')) from None
+    try:  # a lone surrogate escape (a title's `\udcff`) as U+FFFD, so the body stays UTF-8
+        return json.loads(LONE_ESCAPE.sub(lambda m: '\\ufffd' if m[1] else m[0],
+                                          text.decode('utf-8')))
     except ValueError:
         raise Fail('GitHub GraphQL returned a response that is not JSON') from None
+    except RecursionError:
+        raise Fail('GitHub GraphQL returned JSON nested too deeply to read') from None
 
 
 def rate_limit(error):
@@ -1104,11 +1124,13 @@ def one_line(text):
 def main(argv=None):
     """Read the settings, fetch, render and write; print a line per stage, then a closing line
     (or the error line), and write the outputs and the run summary when asked."""
-    for name in ('stdout', 'stderr'):
+    # stderr shows what UTF-8 cannot hold (an argument that is not UTF-8, in argparse's message)
+    # as an escape, as Python's own stderr does; stdout stays strict.
+    for name, errors in (('stdout', None), ('stderr', 'backslashreplace')):
         stream = getattr(sys, name)
         if hasattr(stream, 'reconfigure'):
             try:  # a detached or closed stream is left as it is
-                stream.reconfigure(encoding='utf-8', newline='\n')
+                stream.reconfigure(encoding='utf-8', errors=errors, newline='\n')
             except ValueError:
                 pass
             continue
@@ -1119,7 +1141,7 @@ def main(argv=None):
                 os.linesep == '\n' or stream is not getattr(sys, f'__{name}__', None)):
             continue
         try:  # a stream with no usable buffer (none, detached or closed) is left as it is
-            wrapper = io.TextIOWrapper(stream.buffer, 'utf-8', newline='\n',
+            wrapper = io.TextIOWrapper(stream.buffer, 'utf-8', errors, newline='\n',
                                        line_buffering=getattr(stream, 'line_buffering', False))
         except (AttributeError, ValueError):
             continue
@@ -1132,7 +1154,7 @@ def main(argv=None):
     parser.add_argument('--dry-run', action='store_true',
                         help='print the body and change nothing (env TASK_GRAPH_DRY_RUN)')
     args = parser.parse_args([as_text(a) for a in sys.argv[1:]] if argv is None else argv)
-    environ, summary = {k: as_text(v) for k, v in os.environ.items()}, False
+    environ, summary, posted = {k: as_text(v) for k, v in os.environ.items()}, False, None
     pick = lambda flag, variable: environ.get(variable) if flag is None else flag
     try:
         summary = switch(environ, 'summary', True)
@@ -1169,7 +1191,12 @@ def main(argv=None):
             result, number = write_discussion(api, config['discussion'], body, log,
                                               counts.get('comment'))
             print(f'discussion: {result} #{number}')
+            server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
+            url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
+            outputs = {'result': result, 'changed': str(result != 'unchanged').lower(),
+                       'discussion-number': str(number), 'discussion-url': url}
             if log is not None and 'id' in log:  # after the post, never a graph the post lacks
+                posted = url  # written: a failure from here on keeps the outputs and the link
                 comment = add_comment(api, log['id'],
                                       f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
                 log['url'], keep = comment['url'], config['discussion']['history_max']
@@ -1179,11 +1206,12 @@ def main(argv=None):
                     trim_history(api, log['id'], comment['id'], keep, show_notice, done)
                 finally:  # also when a call fails: what was done before it, then the error
                     gone, unnoted = done.get('gone'), done.get('unnoted')
+                    if done.get('edited'):  # first, as it is done first (then no notice exists)
+                        print('history: turned the oldest comment into the cleanup note')
                     if gone:
                         print(f'history: deleted {count(gone, "older comment")}, '
                               f'{done["kept"]} kept')
-                    notes = ['turned the oldest comment into the cleanup note'] * bool(
-                        done.get('edited'))
+                    notes = []
                     if unnoted:  # a second notice while one is wanted, else every notice
                         notes.append(f'removed {count(unnoted, "extra cleanup note")}'
                                      if show_notice and keep is not None else
@@ -1192,11 +1220,7 @@ def main(argv=None):
                     notes += ['updated the cleanup note'] * bool(done.get('updated'))
                     if notes:
                         print('history: ' + ', '.join(notes))
-            server = (environ.get('GITHUB_SERVER_URL') or 'https://github.com').rstrip('/')
-            url = f'{server}/{api.owner}/{api.name}/discussions/{number}'
             done, link = f'Done. Task graph: {url}', f'Done. Task graph: [{url}]({url})'
-            outputs = {'result': result, 'changed': str(result != 'unchanged').lower(),
-                       'discussion-number': str(number), 'discussion-url': url}
         if log is not None:  # only with discussion.history on: without it, outputs as before
             outputs['history-url'] = log.get('url') or ''
         print(done)
@@ -1209,9 +1233,13 @@ def main(argv=None):
         if environ.get('GITHUB_ACTIONS') == 'true':  # a run annotation, escaped as GitHub asks
             print(f'::error title=Task graph::{message.replace("%", "%25")}')
         print(f'error: {message}', file=sys.stderr)
+        if posted:  # the post (and maybe its comment) was written: those outputs are true
+            outputs['history-url'] = log.get('url') or ''
+            append(environ, 'GITHUB_OUTPUT', ''.join(f'{k}={v}\n' for k, v in outputs.items()))
         if summary:  # a code span, fenced longer than any backtick run, so nothing renders
             fence = '`' * (max(map(len, re.findall('`+', message)), default=0) + 1)
-            append(environ, 'GITHUB_STEP_SUMMARY', f'error: {fence} {message} {fence}\n')
+            append(environ, 'GITHUB_STEP_SUMMARY', f'error: {fence} {message} {fence}\n' + (
+                f'\nTask graph: [{posted}]({posted})\n' if posted else ''))
         return 1
     return 0
 
