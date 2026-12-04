@@ -959,7 +959,10 @@ def issue_record(api, node, repo):
               'blockedBy': [{**common(b), 'repo': b['repository']['nameWithOwner']}
                             for b in blockers if (b.get('repository') or {}).get('nameWithOwner')]}
     total = (node.get('issueDependenciesSummary') or {}).get('blockedBy')
-    unread = total - sum(b['state'] == 'OPEN' for b in blockers) if type(total) is int else 0
+    # Open blockers it can see: the kept ones (a blocker without its repository is not), each
+    # counted once, as the summary counts them.
+    seen = {(b['repo'].lower(), b['number']) for b in record['blockedBy'] if b['state'] == 'OPEN'}
+    unread = total - len(seen) if type(total) is int else 0
     return dict(record, unread=unread) if unread > 0 else record
 
 
