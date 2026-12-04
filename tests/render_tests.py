@@ -8412,9 +8412,11 @@ class LeftoverWordingTests(unittest.TestCase):
         self.assertIn('Run one test from `tests/` with '
                       '`python3 -B -m unittest render_tests.ClassName.test_name`.', line)
         self.assertTrue(line.endswith(' `tests/README.md` lists what each check needs. Main changes '
-                                      'only through a pull request: push one commit as `agent/<name>`, '
-                                      'open a pull request against main and never push to main. An '
-                                      'agent lands it when its checks are green.'), line)
+                                      'only through a pull request. Builders push one commit as '
+                                      '`agent/<name>`, open a pull request against main and never push '
+                                      'to main. When its checks are green, the landing agent moves main '
+                                      "forward to the pull request's one commit. Main never gets a merge "
+                                      'commit.'), line)
         # It follows the playground line, the last one of the Files section.
         self.assertIn(' Nothing generated is committed.\n' + line + '\n\n## Status rules\n',
                       agents)
