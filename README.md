@@ -76,7 +76,7 @@ Issues closed as "not planned" or as a duplicate are left off, with their arrows
    - Save it as a repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. A secret is a password the workflow can read.
    - If the token has an expiry date, put a new one in the secret before then.
 
-   A GitHub App with the same permissions works too. Its token is made in each run, as in [this repo's workflow](.github/workflows/task-graph.yml).
+   A GitHub App with the same permissions works too. Its token is made in each run, as in [this repo's workflow](.github/workflows/task-graph.yml). To copy it, create and install your own App, set the `APP_CLIENT_ID` variable and the `APP_PRIVATE_KEY` secret, write `ComplexRobot/issue-grapher@v1` in place of `./`, and drop the `push` trigger, whose `paths` are this repo's files. With a `config-file` in a private repo and no checkout step, also add `permission-contents: read`.
 4. Add this file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
 
    ```yaml
@@ -312,7 +312,6 @@ Like the post, a log comment holds at most 65,536 characters. If the comment wou
 ## Good to know
 
 - Do not edit the discussion by hand. The next workflow run replaces its text.
-- Only people with triage access or higher can pin the discussion, by hand.
 
 ## For developers
 
