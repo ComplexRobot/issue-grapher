@@ -148,7 +148,10 @@ jobs:
 
           def main():
               parents = git('rev-list', '--parents', '-n', '1', 'HEAD').decode().split()[1:]
-              if os.environ.get('EVENT') == 'pull_request':
+              if os.environ.get('REF') == 'refs/heads/main':
+                  # A run on main runs every job, also for a merge commit: no base is needed.
+                  base = None
+              elif os.environ.get('EVENT') == 'pull_request':
                   # GitHub's merge commit of the pull request into main: its change is the diff
                   # to its first parent, main.
                   if len(parents) != 2:

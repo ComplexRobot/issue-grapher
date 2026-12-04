@@ -9381,6 +9381,10 @@ class TestsWorkflowTests(unittest.TestCase):
             code, out, stdout = self.run_changes(repo)
             self.assertEqual((code, out), (1, ''))
             self.assertIn('HEAD has 2 parents', stdout)
+            # Pushed to main, the same merge commit runs every job.
+            code, out, stdout = self.run_changes(repo, EVENT='push', REF='refs/heads/main')
+            self.assertEqual((code, out), (0, every))
+            self.assertNotIn('parents', stdout)
 
     def test_not_run_fails_the_check_steps(self):
         # Each step that runs the unit suite, mermaid or markdown fails when its log says
