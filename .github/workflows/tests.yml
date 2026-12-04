@@ -63,6 +63,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ComplexRobot/merge-checker@v1
+        with:
+          head: 0000000000000000000000000000000000000000
 
   # Every job below runs only if this one does. On a pull request it waits for a green
   # merge-check. On a push or a dispatch merge-check is skipped, and without the explicit `if` a
