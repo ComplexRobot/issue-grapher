@@ -102,7 +102,7 @@ runs:
           echo '::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
           exit 1
         elif [ -z "$python" ]; then
-          echo "::error title=Task graph::Python 3.6 or newer is needed, but $found. Add actions/setup-python before this step."
+          echo "::error title=Task graph::Python 3.6 or newer is needed, but $found${broken:+, and $broken did not pass the version check}. Add actions/setup-python before this step."
           exit 1
         fi
         "$python" "$GITHUB_ACTION_PATH/render.py" </dev/null

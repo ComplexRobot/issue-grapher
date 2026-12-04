@@ -292,6 +292,9 @@ jobs:
     timeout-minutes: 5
     env:
       CONFIG_FILE: workspace-only-config.json
+      # The must-fail step's inline config, and the same for its check's re-run: one value, so the two
+      # cannot drift apart.
+      THICK: '{ "arrows": { "style": "thick" } }'
     steps:
       - uses: actions/checkout@v7
       # A file that exists only in the workspace, never in git, so the API cannot supply it.
@@ -308,14 +311,14 @@ jobs:
         with:
           dry-run: true
           config-file: ${{ env.CONFIG_FILE }}
-          config: '{ "arrows": { "style": "thick" } }'
+          config: ${{ env.THICK }}
       - name: S3 the action applied the file's arrow width
         env:
           OUTCOME: ${{ steps.s3.outcome }}
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_DRY_RUN: 'true'
           TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
-          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
+          TASK_GRAPH_CONFIG: ${{ env.THICK }}
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S3::the step should fail, its outcome was $OUTCOME"; exit 1; }
           # Failing is not enough: the action's own script, run with the step's inputs, must fail
@@ -419,6 +422,9 @@ jobs:
     timeout-minutes: 5
     env:
       CONFIG_FILE: .github/test-config.json
+      # The must-fail step's inline config, and the same for its check's re-run: one value, so the two
+      # cannot drift apart.
+      THICK: '{ "arrows": { "style": "thick" } }'
     steps:
       # The action goes into a subfolder, so the workspace root has no .github/test-config.json
       # and the script has to fetch it from the repo at the commit of the run.
@@ -440,14 +446,14 @@ jobs:
         with:
           dry-run: true
           config-file: ${{ env.CONFIG_FILE }}
-          config: '{ "arrows": { "style": "thick" } }'
+          config: ${{ env.THICK }}
       - name: S4 the action applied the fetched file's arrow width
         env:
           OUTCOME: ${{ steps.s4.outcome }}
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_DRY_RUN: 'true'
           TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
-          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
+          TASK_GRAPH_CONFIG: ${{ env.THICK }}
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S4::the step should fail, its outcome was $OUTCOME"; exit 1; }
           # Failing is not enough: the action's own script, run with the step's inputs, must fail
@@ -553,6 +559,9 @@ jobs:
     env:
       CONFIG_FILE: .github/test-config.json
       CONFIG: '{ "direction": "BT" }'
+      # The must-fail step's inline config, and the same for its check's re-run: one value, so the two
+      # cannot drift apart.
+      THICK: '{ "arrows": { "style": "thick" } }'
     steps:
       - uses: actions/checkout@v7
       - uses: ./
@@ -567,14 +576,14 @@ jobs:
         with:
           dry-run: true
           config-file: ${{ env.CONFIG_FILE }}
-          config: '{ "arrows": { "style": "thick" } }'
+          config: ${{ env.THICK }}
       - name: S5 the action applied the file and the inline config
         env:
           OUTCOME: ${{ steps.s5.outcome }}
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_DRY_RUN: 'true'
           TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
-          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
+          TASK_GRAPH_CONFIG: ${{ env.THICK }}
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S5::the step should fail, its outcome was $OUTCOME"; exit 1; }
           # Failing is not enough: the action's own script, run with the step's inputs, must fail
@@ -1074,6 +1083,7 @@ jobs:
         env:
           OUTCOME: ${{ steps.s10.outcome }}
           FOUND: ${{ matrix.error }}
+          NAMES: python3
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_DRY_RUN: 'true'
         run: |
@@ -1087,7 +1097,8 @@ jobs:
           if [ "$FOUND" = 'no Python' ]; then
             want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
           elif [ "$FOUND" = 'no working Python' ]; then
-            # Only the start is pinned, and that the line names python3: the rest may be reworded.
+            # Only the start is pinned, and that the line names python3 (or matrix.names): the rest
+            # may be reworded.
             want='::error title=Task graph::No working Python found'
           else
             want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
@@ -1095,13 +1106,13 @@ jobs:
           ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
             [ "$1" = 1 ] && [ -z "$3" ] || return 1
             if [ "$FOUND" = 'no working Python' ]; then
-              case $2 in *$'\n'*) return 1 ;; "$want"*python3*) return 0 ;; *) return 1 ;; esac
+              case $2 in *$'\n'*) return 1 ;; "$want"*"$NAMES"*) return 0 ;; *) return 1 ;; esac
             fi
             [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
           }
           stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
           ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
-            { echo "::error title=S10::not exit 1 with the one line '$want' alone, and no outputs"; failed=1; }
+            { echo "::error title=S10::not exit 1 with the one line '$want' (naming $NAMES) alone, and no outputs"; failed=1; }
           # Each must be caught.
           ! ok 0 "$stdout" "$stderr" || { echo '::error title=S10 self-test::the check misses: exit code 0'; failed=1; }
           ! ok "$code" "$stdout" 'SyntaxError: invalid syntax' ||
@@ -1110,7 +1121,7 @@ jobs:
             { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
           [ "$FOUND" = 'no working Python' ] || ! ok "$code" "${stdout%?}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
-          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout:0:40}" "$stderr" ||
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout%%python3*}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut before python3'; failed=1; }
           [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout//python3/python}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: python3 not named'; failed=1; }
@@ -1124,7 +1135,7 @@ jobs:
   # images, such as debian:stable-slim, fedora:latest, python:3-alpine, python:3-slim, python:3.4,
   # python:2.7-slim and centos:6 (Python 2.6), which passed once by hand.
   python-images:
-    name: S10 ${{ matrix.image }} with its own Python${{ matrix.error && format(' ({0})', matrix.error) || '' }}
+    name: S10 ${{ matrix.image }} with its own Python${{ matrix.error && format(' ({0}{1})', matrix.error, matrix.names && format(', {0}', matrix.names) || '') || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1150,6 +1161,11 @@ jobs:
           - image: centos:7
             fetch: true
             error: python is 2.7
+          # The same 2.7 behind a python3 that exits 1 without a word: both are named.
+          - image: centos:7
+            install: echo exit 1 > /usr/local/bin/python3 && chmod +x /usr/local/bin/python3
+            fetch: true
+            error: python is 2.7, and python3 did not pass the version check
           - image: ubuntu:16.04
             install: apt-get update -q && apt-get install -yq python3 curl ca-certificates
             fetch: true
@@ -1164,6 +1180,12 @@ jobs:
           - image: alpine:latest
             install: apk add --no-cache bash && echo exit 1 > /usr/local/bin/python3 && chmod +x /usr/local/bin/python3
             error: no working Python
+          # A python3 that prints a new version but not the check's ` ok`, and no python: named
+          # with the version it printed.
+          - image: alpine:latest
+            install: apk add --no-cache bash && echo echo 3.12.1 > /usr/local/bin/python3 && chmod +x /usr/local/bin/python3
+            error: no working Python
+            names: python3 (3.12.1)
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     timeout-minutes: 10
@@ -1370,6 +1392,7 @@ jobs:
         env:
           OUTCOME: ${{ steps.s10.outcome }}
           FOUND: ${{ matrix.error }}
+          NAMES: ${{ matrix.names || 'python3' }}
           GITHUB_TOKEN: ${{ github.token }}
           TASK_GRAPH_DRY_RUN: 'true'
         run: |
@@ -1383,7 +1406,8 @@ jobs:
           if [ "$FOUND" = 'no Python' ]; then
             want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
           elif [ "$FOUND" = 'no working Python' ]; then
-            # Only the start is pinned, and that the line names python3: the rest may be reworded.
+            # Only the start is pinned, and that the line names python3 (or matrix.names): the rest
+            # may be reworded.
             want='::error title=Task graph::No working Python found'
           else
             want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
@@ -1391,13 +1415,13 @@ jobs:
           ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
             [ "$1" = 1 ] && [ -z "$3" ] || return 1
             if [ "$FOUND" = 'no working Python' ]; then
-              case $2 in *$'\n'*) return 1 ;; "$want"*python3*) return 0 ;; *) return 1 ;; esac
+              case $2 in *$'\n'*) return 1 ;; "$want"*"$NAMES"*) return 0 ;; *) return 1 ;; esac
             fi
             [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
           }
           stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
           ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
-            { echo "::error title=S10::not exit 1 with the one line '$want' alone, and no outputs"; failed=1; }
+            { echo "::error title=S10::not exit 1 with the one line '$want' (naming $NAMES) alone, and no outputs"; failed=1; }
           # Each must be caught.
           ! ok 0 "$stdout" "$stderr" || { echo '::error title=S10 self-test::the check misses: exit code 0'; failed=1; }
           ! ok "$code" "$stdout" 'SyntaxError: invalid syntax' ||
@@ -1406,10 +1430,113 @@ jobs:
             { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
           [ "$FOUND" = 'no working Python' ] || ! ok "$code" "${stdout%?}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
-          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout:0:40}" "$stderr" ||
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout%%python3*}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut before python3'; failed=1; }
           [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout//python3/python}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: python3 not named'; failed=1; }
           [ "$FOUND" = 'no Python' ] || ! ok "$code" "$(printf '%s' "$stdout" | tr 0-9 1-90)" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: another version'; failed=1; }
           exit $failed
+
+  # The python3 most Windows users meet: the Microsoft Store's app execution alias. windows-latest
+  # has the real one, python3.exe and python.exe in WindowsApps, last on the PATH, both run by App
+  # Installer's AppInstallerPythonRedirector.exe: with no Python installed it prints a hint to
+  # stderr and exits 9009, 49 to Git Bash. No stand-in: the job moves the real alias to the front
+  # of the PATH and leaves out every other folder with a python.exe or python3.exe.
+  windows-store-python:
+    name: S10 windows-latest with the real Store alias as python3 (no working Python, then python behind it)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # STORE_PATH: the alias first, no other Python. FALLBACK_PATH: a working python before it, with
+      # no python3 beside it, as a python.org install adds: a venv's Scripts folder has python.exe only.
+      - name: Make a PATH with only the Store alias, and one with python before it
+        run: |
+          store=$(cygpath -u "$LOCALAPPDATA")/Microsoft/WindowsApps
+          [ -e "$store/python3.exe" ] && [ -e "$store/python.exe" ] ||
+            { echo "::error title=S10::no Store alias python3.exe and python.exe in $store"; exit 1; }
+          store_path=$store
+          IFS=:
+          for dir in $PATH; do
+            if [ "$dir" != "$store" ] && [ ! -e "$dir/python.exe" ] && [ ! -e "$dir/python3.exe" ]; then
+              store_path=$store_path:$dir
+            fi
+          done
+          unset IFS
+          python -m venv "$RUNNER_TEMP/venv"
+          venv=$(cygpath -u "$RUNNER_TEMP")/venv/Scripts
+          [ ! -e "$venv/python3.exe" ] || { echo "::error title=S10::the venv has a python3.exe"; exit 1; }
+          fallback_path=$venv:$store_path
+          echo 'Without the alias, the PATH holds:'; type -a python3 python || true
+          echo 'STORE_PATH:'; PATH=$store_path type -a python3 python
+          echo 'FALLBACK_PATH:'; PATH=$fallback_path type -a python3 python
+          [ "$(PATH=$store_path type -ap python3 python)" = "$store/python3"$'\n'"$store/python" ] &&
+            [ "$(PATH=$fallback_path type -ap python3 python)" = "$store/python3"$'\n'"$venv/python"$'\n'"$store/python" ] ||
+            { echo '::error title=S10::the PATHs do not hold the alias and the venv alone'; exit 1; }
+          # What the alias does: the Store's hint on stderr, nothing on stdout, exit code 9009 cut to 8 bits.
+          code=0
+          out=$(PATH=$store_path python3 -c 'import sys' </dev/null 2> "$RUNNER_TEMP/hint") || code=$?
+          echo "python3 -> exit code $code, stdout '$out', stderr:"; sed 's/^/| /' "$RUNNER_TEMP/hint"
+          [ "$code" = 49 ] && [ -z "$out" ] && grep -q '^Python was not found' "$RUNNER_TEMP/hint" ||
+            { echo '::error title=S10::the alias is not the Store hint that exits 9009'; exit 1; }
+          PATH=$fallback_path python -c 'import sys; print(sys.prefix)'
+          printf 'STORE_PATH=%s\nFALLBACK_PATH=%s\n' "$(cygpath -wp "$store_path")" "$(cygpath -wp "$fallback_path")" >> "$GITHUB_ENV"
+      - id: store
+        name: The Store alias as python3 and python, no other Python (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          dry-run: true
+        env:
+          PATH: ${{ env.STORE_PATH }}
+      - name: S10 the Store alias ends in one annotation, No working Python found, that names python3
+        env:
+          OUTCOME: ${{ steps.store.outcome }}
+          RESULT: ${{ steps.store.outputs.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+        run: |
+          [ "$OUTCOME" = failure ] || { echo "::error title=S10::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          [ -z "$RESULT" ] || { echo "::error title=S10::result is '$RESULT', not empty"; exit 1; }
+          # The action's own script, run as the action runs it on the same PATH, keeping what it prints.
+          d="$RUNNER_TEMP/store"; mkdir -p "$d"; : > "$d/output"
+          awk '/^      run: [|]/ { body = 1; next } body' action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          store_path=$(cygpath -up "$STORE_PATH") code=0
+          PATH=$store_path GITHUB_ACTION_PATH="$PWD" GITHUB_OUTPUT="$d/output" bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          # Only the start is pinned, and that the line names python3: the rest may be reworded.
+          # The Store's hint must not get through: stderr stays empty.
+          want='::error title=Task graph::No working Python found'
+          ok() {  # exit code, stdout, stderr: exit 1 and the one annotation alone
+            [ "$1" = 1 ] && [ -z "$3" ] || return 1
+            case $2 in *$'\n'*) return 1 ;; "$want"*python3*) return 0 ;; *) return 1 ;; esac
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
+          ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S10::not exit 1 with one line starting '$want' and naming python3 alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" || { echo '::error title=S10 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "$stdout" "$(cat "$RUNNER_TEMP/hint")" ||
+            { echo "::error title=S10 self-test::the check misses: the Store's hint on stderr"; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
+          ! ok "$code" "${stdout%%python3*}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: the line cut before python3'; failed=1; }
+          ! ok "$code" "${stdout//python3/python}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: python3 not named'; failed=1; }
+          ! ok "$code" "${stdout/No working/No}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: another message'; failed=1; }
+          exit $failed
+      - id: fallback
+        name: The Store alias as python3, a working python before its python
+        uses: ./
+        with:
+          dry-run: true
+        env:
+          PATH: ${{ env.FALLBACK_PATH }}
+      - name: The result is dry-run, so the action ran python after the Store's python3 failed
+        env:
+          RESULT: ${{ steps.fallback.outputs.result }}
+        run: |
+          [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }
