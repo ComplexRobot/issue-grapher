@@ -12,10 +12,15 @@ This runs all six checks. Each one runs even if an earlier one fails. The run en
 
 ## On GitHub: the Tests workflow
 
-`.github/workflows/tests.yml` runs the same checks on `ubuntu-24.04` runners. It starts on every push to `main` and on `workflow_dispatch` with the inputs `pr`, `nonce` and `run_all`. The job `changes` lists the files the commit changed against its one parent and starts only the jobs that read one of them. A commit with two parents fails there.
+`.github/workflows/tests.yml` runs the same checks on `ubuntu-24.04` runners. It starts by itself on every pull request against `main` and on every push to `main`, so nobody starts it by hand. `workflow_dispatch` with the input `run_all` is still there.
+
+On a pull request GitHub checks out its merge commit of the pull request into `main`, so the jobs test the merged result. The first job, `merge-check`, runs the merge checker, which replays the pull request's commits onto `main` and is red when a conflict is left. No other job starts until it is green. When it is red, every test job is skipped and `done` is red. While git itself finds a conflict, GitHub starts no run at all: resolve the conflict and push, and the run starts.
+
+The job `changes` lists the files the change touches and starts only the jobs that read one of them. On a pull request that is the merge commit against `main`, its first parent. Otherwise it is the commit against its one parent, and a commit with two parents fails there.
 
 | Job | Runs when one of these changed |
 |---|---|
+| `merge-check` | On a pull request only, before every other job |
 | `unit` | Always. The suite reads every tracked file |
 | `unit-py36` | `render.py`, `tests/render_tests.py`, `tests/fixtures.py`, `tests/tools/requirements.txt` |
 | `mermaid` | `render.py`, `tests/check_mermaid.py`, `tests/fixtures.py`, `tests/tools/package.json`, `tests/tools/package-lock.json`, `tests/tools/puppeteer.json` |

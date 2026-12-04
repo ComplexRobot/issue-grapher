@@ -1,24 +1,17 @@
 name: Tests
 
 # The six checks of tests/run.sh on GitHub's runners, one job each (the playground job runs two),
-# plus the unit suite again with a real Python 3.6 running render.py. The job `changes` reads
-# which files the commit changed and starts only the jobs that read one of them. `unit` always
-# runs, and a run on main runs every job, which also saves the caches that runs on other
+# plus the unit suite again with a real Python 3.6 running render.py. It starts by itself on
+# every pull request against main and on every push to main. On a pull request GitHub checks
+# out its merge commit of the pull request into main, so the jobs test the merged result, and
+# the job `merge-check` runs first: no other job starts unless it passes. The job `changes`
+# reads which files the change touches and starts only the jobs that read one of them. `unit`
+# always runs, and a run on main runs every job, which also saves the caches that runs on other
 # branches may read. `done` is the one result to wait for.
 
 on:
   workflow_dispatch:
     inputs:
-      pr:
-        description: The number of the pull request whose commit this run tests (digits only)
-        type: string
-        required: false
-        default: ''
-      nonce:
-        description: A word that finds this run again (up to 40 of A-Z, a-z, 0-9 and -)
-        type: string
-        required: false
-        default: ''
       run_all:
         description: Run every job, whatever the commit changed
         type: boolean
@@ -27,16 +20,18 @@ on:
   push:
     # No path filter: every commit on main is tested in full and saves the caches.
     branches: [main]
-
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('Tests pr={0} {1}', inputs.pr, inputs.nonce) || format('Tests on {0}', github.ref_name) }}
+  pull_request:
+    # GitHub starts no run while git finds a conflict between the pull request and main.
+    branches: [main]
 
 permissions:
   contents: read
 
-# A newer dispatched run for the same pull request cancels the older one. Runs on main queue.
+# A newer run for the same pull request cancels the older one. Runs on main queue. A dispatched
+# run has a group of its own.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('tests-{0}', inputs.pr != '' && inputs.pr || github.run_id) || 'tests-main' }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'tests-main' || format('tests-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -56,7 +51,25 @@ env:
   PY27: 2.7.15=h5a48372_1011_cpython
 
 jobs:
+  # Pull requests only: replays the pull request's commits onto main with git, then Weave, then
+  # Mergiraf, and fails when a conflict is left. The action runs its own code, not the checkout's.
+  merge-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ComplexRobot/merge-checker@v1
+
+  # Every job below runs only if this one does. On a pull request it waits for a green
+  # merge-check. On a push or a dispatch merge-check is skipped, and without the explicit `if` a
+  # job that needs a skipped job is skipped too.
   changes:
+    needs: merge-check
+    if: ${{ !cancelled() && (needs.merge-check.result == 'success' || github.event_name != 'pull_request' && needs.merge-check.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -74,14 +87,12 @@ jobs:
       - id: decide
         name: Decide which jobs run
         env:
+          EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          PR: ${{ inputs.pr }}
-          NONCE: ${{ inputs.nonce }}
           RUN_ALL: ${{ inputs.run_all }}
         shell: python3 -B {0}
         run: |
           import os
-          import re
           import subprocess
           import sys
 
@@ -136,25 +147,29 @@ jobs:
 
 
           def main():
-              pr, nonce = os.environ.get('PR', ''), os.environ.get('NONCE', '')
-              if not re.fullmatch(r'[0-9]{0,10}', pr) or not re.fullmatch(r'[A-Za-z0-9-]{0,40}',
-                                                                           nonce):
-                  print('::error title=Tests::the input pr must be digits and nonce at most 40 '
-                        'of A-Z, a-z, 0-9 and -')
-                  sys.exit(1)
-              parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split()[1:]
-              if len(parents) > 1:
+              parents = git('rev-list', '--parents', '-n', '1', 'HEAD').decode().split()[1:]
+              if os.environ.get('EVENT') == 'pull_request':
+                  # GitHub's merge commit of the pull request into main: its change is the diff
+                  # to its first parent, main.
+                  if len(parents) != 2:
+                      print(f'::error title=Tests::HEAD has {len(parents)} parents. On a pull '
+                            'request it is the merge commit, with main as its first parent.')
+                      sys.exit(1)
+                  base = parents[0]
+              elif len(parents) > 1:
                   print(f'::error title=Tests::HEAD has {len(parents)} parents. A tested commit '
                         'has one, so its change is the diff to its parent.')
                   sys.exit(1)
+              else:
+                  base = parents[0] if parents else None
               if os.environ.get('REF') == 'refs/heads/main':
                   why = {job: ['a run on main runs every job'] for job in JOBS}
               elif os.environ.get('RUN_ALL') == 'true':
                   why = {job: ['run_all'] for job in JOBS}
-              elif not parents:
+              elif base is None:
                   why = {job: ['a commit without a parent'] for job in JOBS}
               else:
-                  names = git('diff', '--no-renames', '--name-only', '-z', 'HEAD^', 'HEAD')
+                  names = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD')
                   paths = [os.fsdecode(n) for n in names.split(b'\0') if n]
                   print(f'{len(paths)} changed paths:', *paths, sep='\n  ')
                   why = decide(paths)
@@ -174,7 +189,7 @@ jobs:
 
   unit:
     needs: changes
-    if: needs.changes.outputs.unit == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.unit == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -230,7 +245,7 @@ jobs:
 
   unit-py36:
     needs: changes
-    if: needs.changes.outputs.unit-py36 == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.unit-py36 == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -287,7 +302,7 @@ jobs:
 
   mermaid:
     needs: changes
-    if: needs.changes.outputs.mermaid == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.mermaid == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -335,7 +350,7 @@ jobs:
 
   markdown:
     needs: changes
-    if: needs.changes.outputs.markdown == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.markdown == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -377,7 +392,7 @@ jobs:
 
   playground:
     needs: changes
-    if: needs.changes.outputs.playground == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.playground == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -401,7 +416,7 @@ jobs:
 
   clicks:
     needs: changes
-    if: needs.changes.outputs.clicks == 'true'
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.clicks == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -441,7 +456,7 @@ jobs:
         run: python3 -B check_clicks.py
 
   done:
-    needs: [changes, unit, unit-py36, mermaid, markdown, playground, clicks]
+    needs: [merge-check, changes, unit, unit-py36, mermaid, markdown, playground, clicks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -449,6 +464,7 @@ jobs:
       - name: Every job passed, or was skipped because changes said so
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         shell: python3 -B {0}
         run: |
           import json
@@ -456,6 +472,14 @@ jobs:
           import sys
 
           needs = json.loads(os.environ['NEEDS'])
+          # merge-check runs on a pull request only, and there every other job waits for it.
+          merge = needs.pop('merge-check')['result']
+          want = 'success' if os.environ['EVENT'] == 'pull_request' else 'skipped'
+          print(f'merge-check: {merge}')
+          if merge != want:
+              print(f'::error title=Tests::merge-check: {merge}, not {want}. On a pull request '
+                    'no test runs until it passes.')
+              sys.exit(1)
           wanted = needs['changes'].get('outputs') or {}
           bad = [] if needs['changes']['result'] == 'success' else ['changes']
           print(f"changes: {needs['changes']['result']}")

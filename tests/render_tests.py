@@ -1550,7 +1550,9 @@ class TestWorkflowTests(unittest.TestCase):
 
     def test_triggers_and_permissions(self):
         self.assertIn("\non:\n  workflow_dispatch:\n  push:\n", self.text)
-        self.assertIn("    branches: ['**']", self.lines)
+        # The default branch only: a push to any other branch starts no run.
+        self.assertIn("    branches: [main]", self.lines)
+        self.assertNotIn("'**'", self.text)
         self.assertIn('    paths: [' + ', '.join(TEST_WATCHED) + ']', self.lines)
         self.assertIn('\npermissions:\n  issues: read\n  discussions: read\n', self.text)
         self.assertIn('  contents: read', self.lines)
@@ -9059,9 +9061,13 @@ TESTS_WORKFLOW = REPO_DIR / '.github/workflows/tests.yml'
 
 class TestsWorkflowTests(unittest.TestCase):
     """The Tests workflow, .github/workflows/tests.yml, runs the checks of run.sh on ubuntu-24.04
-    runners. Its job `changes` starts only the jobs whose inputs the commit changed; `done` is
-    green only when each job passed or was skipped because `changes` said so."""
-    JOBS = ['changes', 'unit', 'unit-py36', 'mermaid', 'markdown', 'playground', 'clicks', 'done']
+    runners, by itself on every pull request against main and every push to main. On a pull
+    request `merge-check` runs first and every other job waits for it to pass. Its job `changes`
+    starts only the jobs whose inputs the change touched; `done` is green only when each job
+    passed or was skipped because `changes` said so."""
+    JOBS = ['merge-check', 'changes', 'unit', 'unit-py36', 'mermaid', 'markdown', 'playground',
+            'clicks', 'done']
+    TESTS = JOBS[2:-1]  # the jobs `changes` starts
     # The changed paths that start each skippable job: what its check reads, traced from the
     # imports and file reads of the check scripts and of playground/build.py and check.py.
     PATHS = {
@@ -9110,30 +9116,32 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertEqual(wf['name'], 'Tests')
         # push names main only and has no path filter: no trial branch trigger is left in.
         self.assertEqual(wf['on']['push'], {'branches': ['main']})
-        self.assertEqual(list(wf['on']), ['workflow_dispatch', 'push'])
+        # Every pull request against main starts a run by itself, no path filter either.
+        self.assertEqual(wf['on']['pull_request'], {'branches': ['main']})
+        self.assertEqual(list(wf['on']), ['workflow_dispatch', 'push', 'pull_request'])
         self.assertEqual(wf['on']['workflow_dispatch'], {'inputs': {
-            'pr': {'description': 'The number of the pull request whose commit this run tests '
-                                  '(digits only)',
-                   'type': 'string', 'required': False, 'default': ''},
-            'nonce': {'description': 'A word that finds this run again (up to 40 of A-Z, a-z, '
-                                     '0-9 and -)',
-                      'type': 'string', 'required': False, 'default': ''},
             'run_all': {'description': 'Run every job, whatever the commit changed',
                         'type': 'boolean', 'required': False, 'default': False}}})
-        self.assertEqual(TESTS_WORKFLOW.read_text(encoding='utf-8').count('trial/'), 0)
+        text = TESTS_WORKFLOW.read_text(encoding='utf-8')
+        self.assertEqual(text.count('trial/'), 0)
+        # Nobody starts a run by hand for a pull request: no input names one.
+        for gone in ('inputs.pr', 'inputs.nonce', 'NONCE', "'PR'", 'PR:'):
+            self.assertNotIn(gone, text)
 
     def test_run_name_permissions_and_concurrency(self):
         wf = self.workflow()
-        self.assertEqual(wf['run-name'], "${{ github.event_name == 'workflow_dispatch' && "
-                         "format('Tests pr={0} {1}', inputs.pr, inputs.nonce) || "
-                         "format('Tests on {0}', github.ref_name) }}")
+        # GitHub's own names: the pull request's title, the commit's subject.
+        self.assertNotIn('run-name', wf)
         self.assertEqual(wf['permissions'], {'contents': 'read'})
         for job in wf['jobs'].values():
             self.assertNotIn('permissions', job)
+        # A newer run for the same pull request cancels the older one; runs on main queue; a
+        # dispatched run is alone in its group.
         self.assertEqual(wf['concurrency'], {
-            'group': "${{ github.event_name == 'workflow_dispatch' && format('tests-{0}', "
-                     "inputs.pr != '' && inputs.pr || github.run_id) || 'tests-main' }}",
-            'cancel-in-progress': "${{ github.event_name == 'workflow_dispatch' }}"})
+            'group': "${{ github.event_name == 'pull_request' && format('tests-pr-{0}', "
+                     "github.event.pull_request.number) || github.event_name == 'push' && "
+                     "'tests-main' || format('tests-{0}', github.run_id) }}",
+            'cancel-in-progress': "${{ github.event_name == 'pull_request' }}"})
 
     def test_jobs_runners_and_pinned_tools(self):
         wf = self.workflow()
@@ -9148,7 +9156,9 @@ class TestsWorkflowTests(unittest.TestCase):
                 self.assertEqual(job['runs-on'], 'ubuntu-24.04')
                 self.assertLessEqual(job['timeout-minutes'], 30)
                 steps = job['steps']
-                self.assertLessEqual({s['uses'] for s in steps if 'uses' in s}, allowed)
+                self.assertLessEqual({s['uses'] for s in steps if 'uses' in s},
+                                     allowed | ({'ComplexRobot/merge-checker@v1'}
+                                                if name == 'merge-check' else set()))
                 if name != 'done':  # done reads the other jobs' results only
                     # The suite reads old commits and lists tracked files: a full clone.
                     self.assertEqual(steps[0], {'uses': 'actions/checkout@v7', 'with': {
@@ -9168,6 +9178,10 @@ class TestsWorkflowTests(unittest.TestCase):
                     if 'npm ' in step.get('run', ''):
                         self.assertEqual((step['run'], step['working-directory']),
                                          ('npm ci --no-audit --no-fund', 'tests/tools'))
+        # The merge checker with no inputs: on a pull request it replays the pull request's
+        # commits onto origin/main, which the full clone holds.
+        self.assertEqual(wf['jobs']['merge-check']['steps'][1:],
+                         [{'uses': 'ComplexRobot/merge-checker@v1'}])
 
     def test_each_check_runs_its_script(self):
         jobs = self.workflow()['jobs']
@@ -9207,7 +9221,7 @@ class TestsWorkflowTests(unittest.TestCase):
                   'mermaid': ['tests/tools/node_modules', '~/.cache/puppeteer'],
                   'markdown': ['tests/tools/node_modules'], 'playground': [],
                   'clicks': ['tests/tools/node_modules', '~/.cache/puppeteer'],
-                  'changes': [], 'done': []}
+                  'merge-check': [], 'changes': [], 'done': []}
         for name, job in wf['jobs'].items():
             with self.subTest(job=name):
                 found = [s['with'] for s in job['steps'] if s.get('uses') == 'actions/cache@v6']
@@ -9230,12 +9244,23 @@ class TestsWorkflowTests(unittest.TestCase):
 
     def test_each_job_waits_for_changes_and_its_output(self):
         jobs = self.workflow()['jobs']
+        self.assertEqual(jobs['merge-check']['if'], "github.event_name == 'pull_request'")
+        self.assertNotIn('needs', jobs['merge-check'])
+        # On a pull request only after a green merge-check. Elsewhere merge-check is skipped,
+        # and a job that needs a skipped job is skipped unless its `if` holds a status function.
+        self.assertEqual(jobs['changes']['needs'], 'merge-check')
+        self.assertEqual(jobs['changes']['if'], "${{ !cancelled() && (needs.merge-check.result "
+                         "== 'success' || github.event_name != 'pull_request' && "
+                         "needs.merge-check.result == 'skipped') }}")
         self.assertEqual(jobs['changes']['outputs'], {
-            job: '${{ steps.decide.outputs.%s }}' % job for job in self.JOBS[1:-1]})
-        for name in self.JOBS[1:-1]:
+            job: '${{ steps.decide.outputs.%s }}' % job for job in self.TESTS})
+        for name in self.TESTS:
             with self.subTest(job=name):
                 self.assertEqual(jobs[name]['needs'], 'changes')
-                self.assertEqual(jobs[name]['if'], f"needs.changes.outputs.{name} == 'true'")
+                # !cancelled() stands in for the implicit success(), which is false on main,
+                # where merge-check is skipped.
+                self.assertEqual(jobs[name]['if'], "${{ !cancelled() && needs.changes.result == "
+                                 f"'success' && needs.changes.outputs.{name} == 'true' }}}}")
         self.assertEqual(jobs['done']['needs'], self.JOBS[:-1])
         self.assertEqual(jobs['done']['if'], 'always()')
 
@@ -9291,8 +9316,9 @@ class TestsWorkflowTests(unittest.TestCase):
         out.write_text('')
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=repo, capture_output=True,
                              text=True, env={**os.environ, 'GITHUB_OUTPUT': str(out),
-                                             'REF': 'refs/heads/agent/candidate/x', 'PR': '',
-                                             'NONCE': '', 'RUN_ALL': 'false', **env})
+                                             'EVENT': 'workflow_dispatch',
+                                             'REF': 'refs/heads/agent/candidate/x',
+                                             'RUN_ALL': 'false', **env})
         return run.returncode, out.read_text(), run.stdout
 
     def test_changes_script_on_real_commits(self):
@@ -9320,10 +9346,11 @@ class TestsWorkflowTests(unittest.TestCase):
             self.assertEqual(self.run_changes(repo)[:2], (0, outputs()))
             self.assertEqual(self.run_changes(repo, REF='refs/heads/main')[:2], (0, every))
             self.assertEqual(self.run_changes(repo, RUN_ALL='true')[:2], (0, every))
-            self.assertEqual(self.run_changes(repo, PR='12', NONCE='a-Z9')[:2], (0, outputs()))
-            for bad in ({'PR': '1;x'}, {'PR': '$(id)'}, {'NONCE': 'a b'}, {'NONCE': 'x' * 41}):
-                with self.subTest(bad=bad):
-                    self.assertEqual(self.run_changes(repo, **bad)[:2], (1, ''))
+            # On a pull request HEAD must be the merge commit: one parent is an error.
+            code, out, stdout = self.run_changes(repo, EVENT='pull_request',
+                                                 REF='refs/pull/12/merge')
+            self.assertEqual((code, out), (1, ''))
+            self.assertIn('HEAD has 1 parents', stdout)
             # A rename lists both names, so moving render.py away still runs every job.
             git('mv', 'render.py', 'renamed.py')
             git('commit', '-q', '-m', 'move')
@@ -9332,6 +9359,18 @@ class TestsWorkflowTests(unittest.TestCase):
             Path(repo, 'tests/check_clicks.py').write_text('z\n')
             git('commit', '-q', '-am', 'clicks')
             self.assertEqual(self.run_changes(repo)[:2], (0, outputs(clicks='true')))
+            # A pull request's merge commit, as GitHub makes it: main first, the pull request
+            # second. Only the pull request's files count, not main's rename of render.py.
+            pr = {'EVENT': 'pull_request', 'REF': 'refs/pull/12/merge'}
+            git('checkout', '-q', '--detach', 'main')
+            git('merge', '-q', '--no-ff', '--no-edit', 'side')
+            self.assertEqual(self.run_changes(repo, **pr)[:2], (0, outputs(clicks='true')))
+            self.assertEqual(self.run_changes(repo, RUN_ALL='true', **pr)[:2], (0, every))
+            # The parents the other way round: the change is main's rename, so every job.
+            git('checkout', '-q', '--detach', 'side')
+            git('merge', '-q', '--no-ff', '--no-edit', 'main')
+            self.assertEqual(self.run_changes(repo, **pr)[:2], (0, every))
+            git('checkout', '-q', 'side')
             # A merge commit: its change has no one parent to compare with.
             git('merge', '-q', '--no-edit', 'main')
             code, out, stdout = self.run_changes(repo)
@@ -9363,23 +9402,37 @@ class TestsWorkflowTests(unittest.TestCase):
         script = self.step('done', 'name', 'Every job passed, or was skipped because changes '
                                            'said so')['run']
         self.assertEqual(self.step('done', 'name', 'Every job passed, or was skipped because '
-                                   'changes said so')['env'], {'NEEDS': '${{ toJSON(needs) }}'})
+                                   'changes said so')['env'],
+                         {'NEEDS': '${{ toJSON(needs) }}', 'EVENT': '${{ github.event_name }}'})
 
-        def done(changes='success', said=None, **results):
-            said = said if said is not None else {job: 'true' for job in self.JOBS[1:-1]}
-            needs = {'changes': {'result': changes, 'outputs': said}}
+        def done(changes='success', said=None, event='push', merge_check='skipped', **results):
+            said = said if said is not None else {job: 'true' for job in self.TESTS}
+            needs = {'merge-check': {'result': merge_check, 'outputs': {}},
+                     'changes': {'result': changes, 'outputs': said}}
             needs.update({job: {'result': results.get(job.replace('-', '_'), 'success'),
-                                'outputs': {}} for job in self.JOBS[1:-1]})
+                                'outputs': {}} for job in self.TESTS})
             return subprocess.run([sys.executable, '-B', '-c', script], capture_output=True,
-                                  text=True, env={**os.environ, 'NEEDS': json.dumps(needs)})
-        skipped = {job: 'false' for job in self.JOBS[1:-1]}
+                                  text=True, env={**os.environ, 'NEEDS': json.dumps(needs),
+                                                  'EVENT': event})
+        skipped = {job: 'false' for job in self.TESTS}
         skipped['unit'] = 'true'
-        cases = [({}, 0),
+        pr = {'event': 'pull_request', 'merge_check': 'success'}
+        every_skipped = {'changes': 'skipped', 'said': {},
+                         **{j.replace('-', '_'): 'skipped' for j in self.TESTS}}
+        cases = [({}, 0), (pr, 0), ({'event': 'workflow_dispatch'}, 0),
                  ({'said': skipped, **{j.replace('-', '_'): 'skipped' for j in self.PATHS}}, 0),
                  ({'mermaid': 'skipped'}, 1), ({'unit_py36': 'failure'}, 1),
                  ({'clicks': 'cancelled'}, 1), ({'unit': 'skipped', 'said': skipped}, 1),
                  ({'changes': 'failure', 'said': {}, 'unit': 'skipped'}, 1),
-                 ({'changes': 'failure', 'said': {}}, 1)]
+                 ({'changes': 'failure', 'said': {}}, 1),
+                 ({**pr, 'mermaid': 'failure'}, 1),
+                 # A red merge check: nothing after it ran, and done is red.
+                 ({**pr, 'merge_check': 'failure', **every_skipped}, 1),
+                 ({**pr, 'merge_check': 'cancelled', **every_skipped}, 1),
+                 # On a pull request merge-check must have passed, not been skipped.
+                 ({**pr, 'merge_check': 'skipped'}, 1),
+                 # Elsewhere it must be skipped.
+                 ({'merge_check': 'success'}, 1)]
         for kwargs, want in cases:
             with self.subTest(case=kwargs):
                 run = done(**kwargs)

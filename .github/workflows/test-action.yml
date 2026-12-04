@@ -14,8 +14,9 @@ name: Test the action
 on:
   workflow_dispatch:
   push:
-    # `branches` keeps tag pushes out: a path filter alone does not apply to them.
-    branches: ['**']
+    # The default branch only. `branches` also keeps tag pushes out: a path filter alone does
+    # not apply to them.
+    branches: [main]
     paths: [render.py, action.yml, .github/workflows/test-action.yml, .github/test-config.json]
 
 permissions:
