@@ -312,8 +312,37 @@ jobs:
       - name: S3 the action applied the file's arrow width
         env:
           OUTCOME: ${{ steps.s3.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S3::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          # Failing is not enough: the action's own script, run with the step's inputs, must fail
+          # on the arrows.width rule and nothing else, naming the inline config as the later source.
+          d="$RUNNER_TEMP/s3-fail"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          awk '/^      run: [|]/ { body = 1; next } body' action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          code=0
+          GITHUB_ACTION_PATH="$PWD" GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          message='config input: "arrows.width" is 3, but a thick arrow is chosen (arrows.style or arrows.from_external); a set width makes thick arrows that width too, so set "arrows.width" to null or choose another arrow style'
+          ok() {  # exit code, stdout, stderr, summary: exit 1, the one annotation, the same error
+            [ "$1" = 1 ] && [ "$2" = "::error title=Task graph::$message" ] &&
+              [ "$3" = "error: $message" ] && [ "$4" = "error: \` $message \`" ]
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") summary=$(cat "$d/summary") failed=0
+          ok "$code" "$stdout" "$stderr" "$summary" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S3::not exit 1 with the arrows.width error alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" "$summary" || { echo '::error title=S3 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "${stdout/thick/dotted}" "$stderr" "$summary" ||
+            { echo '::error title=S3 self-test::the check misses: another error'; failed=1; }
+          ! ok "$code" "${stdout/config input:/the file:}" "$stderr" "$summary" ||
+            { echo '::error title=S3 self-test::the check misses: the file named as the later source'; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" "$summary" ||
+            { echo '::error title=S3 self-test::the check misses: two annotations'; failed=1; }
+          exit $failed
       - name: S3 run the script directly with the same file
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -415,8 +444,37 @@ jobs:
       - name: S4 the action applied the fetched file's arrow width
         env:
           OUTCOME: ${{ steps.s4.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S4::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          # Failing is not enough: the action's own script, run with the step's inputs, must fail
+          # on the arrows.width rule and nothing else, naming the inline config as the later source.
+          d="$RUNNER_TEMP/s4-fail"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          awk '/^      run: [|]/ { body = 1; next } body' action/action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          code=0
+          GITHUB_ACTION_PATH="$PWD/action" GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          message='config input: "arrows.width" is 3, but a thick arrow is chosen (arrows.style or arrows.from_external); a set width makes thick arrows that width too, so set "arrows.width" to null or choose another arrow style'
+          ok() {  # exit code, stdout, stderr, summary: exit 1, the one annotation, the same error
+            [ "$1" = 1 ] && [ "$2" = "::error title=Task graph::$message" ] &&
+              [ "$3" = "error: $message" ] && [ "$4" = "error: \` $message \`" ]
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") summary=$(cat "$d/summary") failed=0
+          ok "$code" "$stdout" "$stderr" "$summary" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S4::not exit 1 with the arrows.width error alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" "$summary" || { echo '::error title=S4 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "${stdout/thick/dotted}" "$stderr" "$summary" ||
+            { echo '::error title=S4 self-test::the check misses: another error'; failed=1; }
+          ! ok "$code" "${stdout/config input:/the file:}" "$stderr" "$summary" ||
+            { echo '::error title=S4 self-test::the check misses: the file named as the later source'; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" "$summary" ||
+            { echo '::error title=S4 self-test::the check misses: two annotations'; failed=1; }
+          exit $failed
       - name: S4 run the script directly with the same file
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -513,8 +571,37 @@ jobs:
       - name: S5 the action applied the file and the inline config
         env:
           OUTCOME: ${{ steps.s5.outcome }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TASK_GRAPH_DRY_RUN: 'true'
+          TASK_GRAPH_CONFIG_FILE: ${{ env.CONFIG_FILE }}
+          TASK_GRAPH_CONFIG: '{ "arrows": { "style": "thick" } }'
         run: |
           [ "$OUTCOME" = failure ] || { echo "::error title=S5::the step should fail, its outcome was $OUTCOME"; exit 1; }
+          # Failing is not enough: the action's own script, run with the step's inputs, must fail
+          # on the arrows.width rule and nothing else, naming the inline config as the later source.
+          d="$RUNNER_TEMP/s5-fail"; mkdir -p "$d"; : > "$d/output"; : > "$d/summary"
+          awk '/^      run: [|]/ { body = 1; next } body' action.yml | tr -d '\r' | sed 's/^        //' > "$d/step.sh"
+          code=0
+          GITHUB_ACTION_PATH="$PWD" GITHUB_OUTPUT="$d/output" GITHUB_STEP_SUMMARY="$d/summary" \
+            bash "$d/step.sh" > "$d/stdout" 2> "$d/stderr" || code=$?
+          echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
+          message='config input: "arrows.width" is 3, but a thick arrow is chosen (arrows.style or arrows.from_external); a set width makes thick arrows that width too, so set "arrows.width" to null or choose another arrow style'
+          ok() {  # exit code, stdout, stderr, summary: exit 1, the one annotation, the same error
+            [ "$1" = 1 ] && [ "$2" = "::error title=Task graph::$message" ] &&
+              [ "$3" = "error: $message" ] && [ "$4" = "error: \` $message \`" ]
+          }
+          stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") summary=$(cat "$d/summary") failed=0
+          ok "$code" "$stdout" "$stderr" "$summary" && [ ! -s "$d/output" ] ||
+            { echo "::error title=S5::not exit 1 with the arrows.width error alone, and no outputs"; failed=1; }
+          # Each must be caught.
+          ! ok 0 "$stdout" "$stderr" "$summary" || { echo '::error title=S5 self-test::the check misses: exit code 0'; failed=1; }
+          ! ok "$code" "${stdout/thick/dotted}" "$stderr" "$summary" ||
+            { echo '::error title=S5 self-test::the check misses: another error'; failed=1; }
+          ! ok "$code" "${stdout/config input:/the file:}" "$stderr" "$summary" ||
+            { echo '::error title=S5 self-test::the check misses: the file named as the later source'; failed=1; }
+          ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" "$summary" ||
+            { echo '::error title=S5 self-test::the check misses: two annotations'; failed=1; }
+          exit $failed
       # Legal only when the inline null replaces the file's width: the inline config comes last.
       - name: S5 an inline null width wins over the file's
         uses: ./
@@ -698,12 +785,17 @@ jobs:
         os: [ubuntu-latest, ubuntu-slim, ubuntu-26.04-arm, windows-latest, windows-11-arm, macos-latest, macos-26-intel]
         console: [utf-8]
         include:
-          # The narrowest console: the C locale, ASCII stdio and UTF-8 mode off, so that Python
-          # also reads the environment, and the config input in it, as ASCII.
+          # The narrowest console: the C locale, ASCII stdio, and locale coercion and UTF-8 mode
+          # off (PEP 538, 540), so that on Linux Python also reads the environment, and the config
+          # input in it, as ASCII. Windows Python reads the environment as UTF-16 whatever the
+          # locale, so there only stdio is ASCII. `encodings` is what the action's Python must
+          # report, checked before the action runs.
           - os: ubuntu-latest
             console: ascii
+            encodings: filesystem=ascii preferred=ascii stdout=ascii utf8_mode=0
           - os: windows-latest
             console: ascii
+            encodings: filesystem=utf-8 preferred=cp1252 stdout=ascii utf8_mode=0
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -712,7 +804,7 @@ jobs:
       - name: Narrow the console to ASCII
         if: matrix.console == 'ascii'
         run: |
-          printf '%s\n' LANG=C LC_ALL=C PYTHONIOENCODING=ascii PYTHONUTF8=0 >> "$GITHUB_ENV"
+          printf '%s\n' LANG=C LC_ALL=C PYTHONCOERCECLOCALE=0 PYTHONIOENCODING=ascii PYTHONUTF8=0 >> "$GITHUB_ENV"
       - name: Show the Python the action will find
         run: |
           for name in python3 python; do
@@ -722,6 +814,30 @@ jobs:
               echo "$name: does not run"
             fi
           done
+      # What the Python the action picks really uses: a C locale alone does not make it ASCII,
+      # since Python 3.7, and the 3.6 of RHEL 8, turn C into UTF-8 unless told not to.
+      - name: Show the encodings of the Python the action will find
+        env:
+          WANT: ${{ matrix.encodings }}
+        run: |
+          python=
+          for name in python3 python; do  # the action's choice: the first that is 3.6 or newer
+            if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
+              python=$name; break
+            fi
+          done
+          got=$("$python" - <<'EOF'
+          import codecs, locale, sys
+          name = lambda encoding: codecs.lookup(encoding).name
+          print('filesystem=%s preferred=%s stdout=%s utf8_mode=%s' % (
+              name(sys.getfilesystemencoding()), name(locale.getpreferredencoding(False)),
+              name(sys.stdout.encoding), getattr(sys.flags, 'utf8_mode', '-')))
+          EOF
+          )
+          echo "$python: $got"
+          if [ -n "$WANT" ] && [ "$got" != "$WANT" ]; then
+            echo "::error title=Encodings::$python uses $got, not $WANT"; exit 1
+          fi
       - id: s9
         uses: ./
         with:
@@ -970,12 +1086,18 @@ jobs:
           echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
           if [ "$FOUND" = 'no Python' ]; then
             want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          elif [ "$FOUND" = 'no working Python' ]; then
+            # Only the start is pinned, and that the line names python3: the rest may be reworded.
+            want='::error title=Task graph::No working Python found'
           else
             want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
           fi
           ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
-            [ "$1" = 1 ] && [ -z "$3" ] &&
-              [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
+            [ "$1" = 1 ] && [ -z "$3" ] || return 1
+            if [ "$FOUND" = 'no working Python' ]; then
+              case $2 in *$'\n'*) return 1 ;; "$want"*python3*) return 0 ;; *) return 1 ;; esac
+            fi
+            [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
           }
           stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
           ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
@@ -986,8 +1108,12 @@ jobs:
             { echo '::error title=S10 self-test::the check misses: a traceback'; failed=1; }
           ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
-          ! ok "$code" "${stdout%?}" "$stderr" ||
+          [ "$FOUND" = 'no working Python' ] || ! ok "$code" "${stdout%?}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout:0:40}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: the line cut before python3'; failed=1; }
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout//python3/python}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: python3 not named'; failed=1; }
           [ "$FOUND" = 'no Python' ] || ! ok "$code" "$(printf '%s' "$stdout" | tr 0-9 1-90)" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: another version'; failed=1; }
           exit $failed
@@ -1003,15 +1129,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # musl instead of glibc, and no bash until installed.
+          # musl instead of glibc, and no bash until installed. With no LANG, musl's locale is
+          # C.UTF-8, so Python runs as UTF-8.
           - image: alpine:latest
             install: apk add --no-cache bash python3
+            encodings: filesystem=utf-8 preferred=utf-8 stdout=utf-8 utf8_mode=0
           # Python 3.6, the oldest line the action runs on, as RHEL 8 and Ubuntu 18.04 ship it.
+          # RHEL 8's carries the PEP 538 backport, which turns the image's C locale into C.UTF-8.
           - image: rockylinux:8
             install: dnf install -yq python3
+            encodings: filesystem=utf-8 preferred=utf-8 stdout=utf-8 utf8_mode=-
+          # Ubuntu's has no backport; the C locale is set and coercion turned off all the same,
+          # so this 3.6 really reads the environment, and the config input in it, as ASCII.
           - image: ubuntu:18.04
             install: apt-get update -q && apt-get install -yq python3 curl ca-certificates
             fetch: true
+            ascii: true
+            encodings: filesystem=ascii preferred=ascii stdout=ascii utf8_mode=-
           # Too old: only python, 2.7; only python3, 3.5; both, 3.3, the oldest image that pulls.
           - image: centos:7
             fetch: true
@@ -1026,6 +1160,10 @@ jobs:
           - image: alpine:latest
             install: apk add --no-cache bash
             error: no Python
+          # A python3 that exits 1 without a word, and no python: a Python that does not run.
+          - image: alpine:latest
+            install: apk add --no-cache bash && echo exit 1 > /usr/local/bin/python3 && chmod +x /usr/local/bin/python3
+            error: no working Python
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     timeout-minutes: 10
@@ -1036,6 +1174,11 @@ jobs:
         env:
           INSTALL: ${{ matrix.install }}
         run: sh -c "$INSTALL"
+      # Through GITHUB_ENV, so the action and the direct runs below get it as well.
+      - name: Narrow the locale to ASCII
+        if: matrix.ascii
+        run: |
+          printf '%s\n' LANG=C LC_ALL=C PYTHONCOERCECLOCALE=0 PYTHONUTF8=0 >> "$GITHUB_ENV"
       - if: ${{ !matrix.fetch }}
         uses: actions/checkout@v7
       # A public repo's commit, as GitHub serves it to anyone.
@@ -1052,6 +1195,31 @@ jobs:
               echo "$name: does not run"
             fi
           done
+      # What the Python the action picks really uses: a C locale alone does not make it ASCII,
+      # since Python 3.7, and the 3.6 of RHEL 8, turn C into UTF-8 unless told not to.
+      - name: Show the encodings of the Python the action will find
+        if: matrix.error == null
+        env:
+          WANT: ${{ matrix.encodings }}
+        run: |
+          python=
+          for name in python3 python; do  # the action's choice: the first that is 3.6 or newer
+            if "$name" -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1; then
+              python=$name; break
+            fi
+          done
+          got=$("$python" - <<'EOF'
+          import codecs, locale, sys
+          name = lambda encoding: codecs.lookup(encoding).name
+          print('filesystem=%s preferred=%s stdout=%s utf8_mode=%s' % (
+              name(sys.getfilesystemencoding()), name(locale.getpreferredencoding(False)),
+              name(sys.stdout.encoding), getattr(sys.flags, 'utf8_mode', '-')))
+          EOF
+          )
+          echo "$python: $got"
+          if [ -n "$WANT" ] && [ "$got" != "$WANT" ]; then
+            echo "::error title=Encodings::$python uses $got, not $WANT"; exit 1
+          fi
       - id: s10
         continue-on-error: ${{ matrix.error != null }}
         uses: ./
@@ -1063,8 +1231,8 @@ jobs:
           RESULT: ${{ steps.s10.outputs.result }}
         run: |
           [ "$RESULT" = dry-run ] || { echo "::error title=S10::result is '$RESULT', not dry-run"; exit 1; }
-      # S9's non-ASCII check, in the image's own locale: no LANG is set, so it is C, where Python
-      # 3.6 reads the environment, and the config input in it, as ASCII.
+      # S9's non-ASCII check in the image's locale, with the encodings shown and pinned above:
+      # UTF-8 on alpine and rockylinux:8, ASCII on ubuntu:18.04.
       - name: S9 run the script against a stub API serving non-ASCII titles
         if: matrix.error == null
         env:
@@ -1214,12 +1382,18 @@ jobs:
           echo "exit code $code, stdout and stderr:"; sed 's/^/| /' "$d/stdout" "$d/stderr"
           if [ "$FOUND" = 'no Python' ]; then
             want='::error title=Task graph::No Python found. The runner needs python3 or python on its PATH, for example from actions/setup-python.'
+          elif [ "$FOUND" = 'no working Python' ]; then
+            # Only the start is pinned, and that the line names python3: the rest may be reworded.
+            want='::error title=Task graph::No working Python found'
           else
             want="::error title=Task graph::Python 3.6 or newer is needed, but $FOUND. Add actions/setup-python before this step."
           fi
           ok() {  # exit code, stdout, stderr: exit 1 and the one annotation, versions cut to major.minor
-            [ "$1" = 1 ] && [ -z "$3" ] &&
-              [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
+            [ "$1" = 1 ] && [ -z "$3" ] || return 1
+            if [ "$FOUND" = 'no working Python' ]; then
+              case $2 in *$'\n'*) return 1 ;; "$want"*python3*) return 0 ;; *) return 1 ;; esac
+            fi
+            [ "$(printf '%s\n' "$2" | sed -E 's/([0-9]+\.[0-9]+)\.[0-9]+[a-z0-9+]*/\1/g')" = "$want" ]
           }
           stdout=$(cat "$d/stdout") stderr=$(cat "$d/stderr") failed=0
           ok "$code" "$stdout" "$stderr" && [ ! -s "$d/output" ] ||
@@ -1230,8 +1404,12 @@ jobs:
             { echo '::error title=S10 self-test::the check misses: a traceback'; failed=1; }
           ! ok "$code" "$stdout"$'\n'"$stdout" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: two annotations'; failed=1; }
-          ! ok "$code" "${stdout%?}" "$stderr" ||
+          [ "$FOUND" = 'no working Python' ] || ! ok "$code" "${stdout%?}" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: the line cut short'; failed=1; }
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout:0:40}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: the line cut before python3'; failed=1; }
+          [ "$FOUND" != 'no working Python' ] || ! ok "$code" "${stdout//python3/python}" "$stderr" ||
+            { echo '::error title=S10 self-test::the check misses: python3 not named'; failed=1; }
           [ "$FOUND" = 'no Python' ] || ! ok "$code" "$(printf '%s' "$stdout" | tr 0-9 1-90)" "$stderr" ||
             { echo '::error title=S10 self-test::the check misses: another version'; failed=1; }
           exit $failed
