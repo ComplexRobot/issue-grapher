@@ -154,14 +154,14 @@ All inputs are optional.
 
 | Input | What it does | Default |
 |---|---|---|
-| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. A dry run, or a workflow run whose chart has not changed, does not need it | empty |
-| `read-token` | The token that reads issues and the settings file. See below for blockers in other repos | the workflow's own token |
+| `token` | The token that creates and edits the discussion, such as `${{ secrets.TASK_GRAPH_TOKEN }}`. With `discussion.history` on, it also reads the log comments. A dry run, or a workflow run that leaves the discussion unchanged, does not need it | empty |
+| `read-token` | The token that reads issues, the discussion, its category and the settings file. See below for blockers in other repos | the workflow's own token |
 | `config` | Settings as JSON, written in the workflow. Give only the settings you change | empty |
 | `config-file` | The path of a JSON settings file in your repo. No file is read unless you name one | empty |
 | `dry-run` | `true` draws the chart on the summary page and writes nothing. With `summary` set to `false`, the chart is only in the log | `false` |
 | `summary` | `true` puts the link and the chart on the summary page of the workflow run. That is the page that opens when you click a workflow run on the Actions tab. `false` leaves them off | `true` |
 
-A blocker in another repo shows on the chart only if `read-token` can see that repo. For a blocker in another private repo, pass a personal access token that can read issues there as `read-token`. The workflow's `permissions` then no longer limit what the run can read.
+A blocker in another repo shows on the chart only if `read-token` can see that repo. For a blocker in another private repo, pass a personal access token as `read-token`. It needs read access to Issues there, and to Issues and Discussions in your repo, plus Contents to fetch a settings file. The workflow's `permissions` then no longer limit what the run can read.
 
 ### Outputs
 
@@ -189,7 +189,7 @@ Done. Task graph: https://github.com/owner/repo/discussions/1
 
 A dry run prints the text it would write and ends with `Done. Dry run, nothing written.` If a run fails, its summary page shows the error.
 
-`No Python found`, `No working Python found` or `Python 3.6 or newer is needed` higher in the log is not an error unless the runner has no Python, or only an older one.
+Without a working Python 3.6 or newer, the run stops with `No Python found`, `No working Python found` or `Python 3.6 or newer is needed`. Add `actions/setup-python` before the step.
 
 ### Where it runs
 
@@ -197,7 +197,7 @@ It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, 
 
 It needs bash on the runner. GitHub's own runners have it. In a job container, install bash and Python first, for example `apk add bash python3` on Alpine.
 
-Do not start it from `pull_request` events or from forks. GitHub passes secrets as empty there, so the action cannot write.
+In `pull_request` runs from forks or Dependabot, secrets are empty, so the action cannot write. Pull requests from a branch of your repo get secrets.
 
 ## Day to day
 
@@ -209,7 +209,7 @@ Do not start it from `pull_request` events or from forks. GitHub passes secrets 
 | Done | Close the issue |
 | Gone from the chart | Close it as not planned or as a duplicate |
 
-Adding or removing a "blocked by" link, assigning an issue or setting its milestone starts no workflow run. To redraw at once, press **Run workflow** as in [step 5](#set-it-up).
+Adding or removing a "blocked by" link, assigning an issue or setting its milestone starts no workflow run. Neither does closing or changing a blocker in another repo. To redraw at once, press **Run workflow** as in [step 5](#set-it-up).
 
 ## Settings
 
@@ -259,7 +259,7 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`.
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
-| `discussion.history` | `true` adds a comment with the graph each time it changes, as a dated log, `false` adds none | `false` |
+| `discussion.history` | `true` adds a comment with the graph each time a run creates or updates the post, even if only its title, tables or a setting changed, as a dated log, `false` adds none | `false` |
 | `discussion.history_max` | a whole number, 1 or more. Keeps only this many log comments and deletes older ones. `null` keeps all | `50` |
 | `discussion.history_notice` | `true` leaves a short note at the top of the log saying older comments are deleted, `false` leaves none | `true` |
 
@@ -300,7 +300,7 @@ The settings playground leaves out the `page` settings.
 
 ### Keep a log of changes
 
-With `{"discussion": {"history": true}}` in your settings, each workflow run that changes the chart adds a dated comment with the new chart under the discussion.
+With `{"discussion": {"history": true}}` in your settings, each workflow run that creates or updates the discussion post adds a dated comment with the chart under it, even if only the title, the tables or a setting changed.
 
 Only the newest 50 log comments stay. Set `discussion.history_max` to another number, or `null` to keep all. The oldest becomes a short note that explains the cleanup, or is deleted too if `discussion.history_notice` is `false`.
 
