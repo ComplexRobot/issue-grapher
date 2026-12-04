@@ -828,9 +828,9 @@ def refusal(op, write, refused, own=False):
     if own:
         whose = ("the workflow's own token, which the action uses when the token input is empty "
                  'or not given')
-    if refused == 401:  # the workflow's own token lasts only while its job runs, at most 24 hours
-        return (f'. GitHub did not accept {whose}: it expires when its job ends or after at most '
-                '24 hours, so run the workflow again' if own else
+    if refused == 401:  # the workflow's own token lasts at most 24 hours
+        return (f'. GitHub did not accept {whose}: it may have expired, since it lasts at most 24 '
+                'hours, so run the workflow again' if own else
                 f'. GitHub did not accept {whose}: it is wrong, expired or revoked, so make a '
                 'new one')
     if write:
