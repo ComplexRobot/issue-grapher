@@ -516,7 +516,8 @@ def prefix(item, repo):
 
 def render(issues, config, counts=None):
     """Return the discussion body for the task issues in `issues`; fill `counts`, when given,
-    with the number of boxes and arrows drawn."""
+    with the number of boxes and arrows drawn and, with discussion.history on, 'comment': the
+    error for a history comment over MAX_BODY, else None."""
     status = {i['number']: status_of(i, config['labels']['in_progress']) for i in issues}
     tasks = {i['number']: i for i in issues if status[i['number']] != 'hidden'}
     if not tasks:
@@ -577,11 +578,16 @@ def render(issues, config, counts=None):
                    + hint(done + ['leave tables out of page.tables'] * bool(blocks[1]) + titles
                         + boxes()))
     # The discussion.history comment holds only the chart, but its two lines can make it longer
-    # than the post: refuse it here, before the post is written, not after.
+    # than the post. Only a run that writes the post adds it, so write_discussion refuses it then,
+    # before the post is written, not after.
     log = len(f'{HISTORY_MARKER}\n{HISTORY_LINE}\n\n{chart}')
-    if config['discussion']['history'] and log > MAX_BODY:
-        raise Fail(f'history comment would have {log} characters, over the limit of {MAX_BODY}. '
-                   + hint(done + titles + boxes()))
+    if counts is not None and config['discussion']['history']:
+        counts['comment'] = None
+        if log > MAX_BODY:  # turning history off always helps, so never TOO_BIG here
+            steps = done + titles + boxes()
+            counts['comment'] = (f'history comment would have {log} characters, over the limit '
+                                 f'of {MAX_BODY}. ' + (hint(steps) + ' ' if steps else '')
+                                 + 'To add no comment, set discussion.history to false.')
     return body
 
 
@@ -889,9 +895,10 @@ def issue_record(api, node, repo):
                           if (b.get('repository') or {}).get('nameWithOwner')]}
 
 
-def write_discussion(api, discussion, body, log=None):
+def write_discussion(api, discussion, body, log=None, refuse=None):
     """Create or update the graph discussion; return (created, updated or unchanged, its number).
-    With `log` (a dict), a run that creates or updates it puts its node id in log['id']."""
+    With `log` (a dict), a run that creates or updates it puts its node id in log['id']. With
+    `refuse` (an error), a run that would create or update it fails with that instead."""
     repository = api.repository('categories query', CATEGORIES_QUERY)
     category = discussion['category']
     if not repository.get('hasDiscussionsEnabled'):
@@ -902,14 +909,17 @@ def write_discussion(api, discussion, body, log=None):
     if not ids:
         raise Fail(f'discussion category "{category}" not found in {api.owner}/{api.name}')
     found = find_discussion(api, ids[0])
+    if found is not None and same_body(found.get('body') or '', body) and (
+            found.get('title') == discussion['title']):
+        return 'unchanged', found['number']
+    if refuse:  # nothing written yet, so no post goes without its comment
+        raise Fail(refuse)
     if found is None:
         data = api.query('createDiscussion', CREATE_MUTATION if log is None else CREATE_WITH_ID,
                          write=True, repositoryId=repository['id'], categoryId=ids[0],
                          title=discussion['title'], body=body)
         found = data['createDiscussion']['discussion']
         result, number = 'created', found['number']
-    elif same_body(found.get('body') or '', body) and found.get('title') == discussion['title']:
-        return 'unchanged', found['number']
     else:
         data = api.query('updateDiscussion', UPDATE_MUTATION, write=True,
                          discussionId=found['id'], title=discussion['title'], body=body)
@@ -1095,12 +1105,15 @@ def main(argv=None):
         if dry_run:
             print(body)
             if log is not None:  # no discussion is read, so whether one would be added is unknown
-                print('history: on, a comment is added when the graph changes')
+                print(one_line('history: on, but a run that changes the graph fails: '
+                               + counts['comment']) if counts.get('comment') else
+                      'history: on, a comment is added when the graph changes')
             done = link = 'Done. Dry run, nothing written.'
             outputs = {'result': 'dry-run', 'changed': 'false', 'discussion-number': '',
                        'discussion-url': ''}
         else:
-            result, number = write_discussion(api, config['discussion'], body, log)
+            result, number = write_discussion(api, config['discussion'], body, log,
+                                              counts.get('comment'))
             print(f'discussion: {result} #{number}')
             if log is not None and 'id' in log:  # after the post, never a graph the post lacks
                 comment = add_comment(api, log['id'],
