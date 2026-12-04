@@ -1,8 +1,9 @@
 name: Test the action
 
-# Every use of the action here is a dry run with the workflow's own token: nothing is written
-# and no secret is used. A case that must fail runs with continue-on-error, and the next step
-# fails the job unless it did, so the run is green exactly when every case behaves as expected.
+# Every use of the action here is a dry run with the workflow's own token, except S11's four,
+# which edit through a stand-in API on the runner with the real one out of reach: nothing is
+# written on GitHub and no secret is used. A case that must fail runs with continue-on-error, and a later
+# step fails the job unless it did, so the run is green exactly when every case behaves as expected.
 #
 # The action shows a later step only its five outputs. To check what it prints, the summary it
 # fills and the body it draws, some steps also run render.py directly with the environment the
@@ -781,6 +782,286 @@ jobs:
               failed = failed or bool(found or missed)
           sys.exit(1 if failed else 0)
           EOF
+
+  # Which token a refused edit blames. action.yml tells render.py, in an expression only GitHub
+  # evaluates, whether the token is the workflow's own, so each way of passing one runs the
+  # action for real, with no dry run, against a stand-in GraphQL API on this runner. It serves
+  # one task and an older graph, and refuses the edit as GitHub refuses a token without
+  # Discussions write. A workflow cannot change GITHUB_GRAPHQL_URL (the runner sets it again for
+  # every step), so the action calls the real address, and the runner answers it instead:
+  # api.github.com points at this runner, where the stand-in listens with a certificate from a
+  # throwaway authority the runner trusts. It logs every request, and any it did not expect
+  # fails the job. BASH_ENV runs a hook first in the action's own bash step: it keeps the flag,
+  # the address the action calls and a copy of what it prints. Each check runs even after
+  # another failed.
+  token-refused:
+    name: S11 a refused edit blames the token it was given
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      FAKE_TOKEN: not-a-real-token-1234
+    steps:
+      - uses: actions/checkout@v7
+      - id: start
+        name: S11 start the stand-in API, with the real one out of reach
+        env:
+          WORKFLOW_TOKEN: ${{ github.token }}
+        run: |
+          d="$RUNNER_TEMP/s11"; mkdir -p "$d"
+          [ "$GITHUB_GRAPHQL_URL" = https://api.github.com/graphql ] ||
+            { echo "::error title=S11::the action calls $GITHUB_GRAPHQL_URL, not https://api.github.com/graphql"; exit 1; }
+          echo '127.0.0.1 api.github.com' | sudo tee -a /etc/hosts > /dev/null
+          found=$(python3 -c 'import socket; print(*sorted({a[4][0] for a in socket.getaddrinfo("api.github.com", 443)}))')
+          [ "$found" = 127.0.0.1 ] || { echo "::error title=S11::api.github.com is $found, not 127.0.0.1"; exit 1; }
+          # A certificate for api.github.com from an authority made here, trusted on this runner only.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=S11 stand-in authority' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$d/ca.key" -out "$d/ca.crt" 2> /dev/null
+          openssl req -newkey rsa:2048 -nodes -subj /CN=api.github.com -keyout "$d/key.pem" -out "$d/cert.csr" 2> /dev/null
+          printf '%s\n' subjectAltName=DNS:api.github.com basicConstraints=critical,CA:FALSE \
+            keyUsage=critical,digitalSignature,keyEncipherment extendedKeyUsage=serverAuth \
+            authorityKeyIdentifier=keyid > "$d/cert.ext"
+          openssl x509 -req -in "$d/cert.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreateserial -days 1 \
+            -extfile "$d/cert.ext" -out "$d/cert.pem" 2> /dev/null
+          sudo cp "$d/ca.crt" /usr/local/share/ca-certificates/s11-stand-in.crt
+          sudo update-ca-certificates > /dev/null
+          sudo sysctl -q net.ipv4.ip_unprivileged_port_start=443
+          cat > "$d/hook.sh" <<'EOF'
+          d=$RUNNER_TEMP/s11; mkdir -p "$d/$S11_CASE"; printf '%s' "$S11_CASE" > "$d/case"
+          printf '%s\n' "$TASK_GRAPH_USES_WORKFLOW_TOKEN" > "$d/$S11_CASE/flag"
+          printf '%s\n' "$GITHUB_GRAPHQL_URL" > "$d/$S11_CASE/url"
+          exec > >(tee "$d/$S11_CASE/stdout")
+          EOF
+          cat > "$d/s11.py" <<'EOF'
+          """`serve DIR`: the stand-in API at GITHUB_GRAPHQL_URL until the job ends, logging each
+          request to DIR/requests.jsonl with the case the hook last named and whose token came.
+          `check DIR CASE`: one case's step failed with the message for its token, its flag and
+          address are the expected ones, and it sent exactly the four calls of a refused edit.
+          `check DIR all`: the log holds those calls and nothing else. Its address is the real one,
+          GITHUB_GRAPHQL_URL, which this runner answers itself."""
+          import json, os, ssl, sys, urllib.parse
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          MARKER = '<!-- task-graph:generated -->'
+          ERROR = ('::error title=Task graph::updateDiscussion: GitHub GraphQL errors: Resource not '
+                   'accessible by integration (path: updateDiscussion, type: FORBIDDEN). GitHub refused ')
+          OWN = ("the workflow's own token, which the action uses when the token input is empty or "
+                 'not given. It cannot edit a discussion: set the token input to a token with '
+                 'Discussions read and write on this repo, see the README')
+          OTHER = ('the token from the token input (GITHUB_TOKEN on the command line): it needs '
+                   'Discussions read and write on this repo')
+          CASES = {'unset': ('workflow', 'true'), 'empty': ('workflow', 'true'),
+                   'own': ('workflow', 'true'), 'other': ('fake', 'false')}  # token sent, flag
+          CALLS = ['issues query', 'categories query', 'discussions query', 'updateDiscussion']
+          URL = os.environ['GITHUB_GRAPHQL_URL']
+          d = sys.argv[2]
+
+          def operation(query):
+              for name, field in (('updateDiscussion', 'updateDiscussion(input:'),
+                                  ('categories query', 'discussionCategories('),
+                                  ('discussions query', 'discussions(first:'),
+                                  ('issues query', 'issues(first:')):
+                  if field in query and query.lstrip().startswith(
+                          'mutation' if name == 'updateDiscussion' else 'query'):
+                      return name
+              return 'unknown'
+
+          def answer(op, v):
+              repo = f'{v.get("owner")}/{v.get("name")}'
+              done = {'pageInfo': {'hasNextPage': False, 'endCursor': None}}
+              if op == 'issues query':
+                  task = {'id': 'I_1', 'number': 1, 'title': 'A stand-in task', 'state': 'OPEN',
+                          'url': f'https://github.com/{repo}/issues/1', 'stateReason': None,
+                          'labels': {'nodes': [{'name': 'task'}]},
+                          'issueDependenciesSummary': {'blockedBy': 0}, 'blockedBy': {**done, 'nodes': []}}
+                  return {'data': {'repository': {'nameWithOwner': repo, 'issues': {**done, 'nodes': [task]}}}}
+              if op == 'categories query':
+                  return {'data': {'repository': {'id': 'R_1', 'hasDiscussionsEnabled': True,
+                          'discussionCategories': {'nodes': [{'id': 'C_1', 'name': 'Announcements'}]}}}}
+              if op == 'discussions query':
+                  older = {'id': 'D_1', 'number': 1, 'closed': False, 'title': 'Live dependency graph',
+                           'body': MARKER + '\nAn older graph.'}
+                  return {'data': {'repository': {'discussions': {**done, 'nodes': [older]}}}}
+              if op == 'updateDiscussion':  # as GitHub refuses a token without Discussions write
+                  return {'data': {'updateDiscussion': None}, 'errors': [{'type': 'FORBIDDEN',
+                          'path': ['updateDiscussion'], 'message': 'Resource not accessible by integration'}]}
+              return {'errors': [{'message': 'the stand-in does not know this request'}]}
+
+          class Stand(BaseHTTPRequestHandler):
+              def handle_one(self):
+                  entry = {'case': open(f'{d}/case').read() if os.path.exists(f'{d}/case') else None,
+                           'method': self.command, 'path': self.path, 'op': None, 'token': None}
+                  try:
+                      auth = self.headers.get('Authorization') or ''
+                      sent = auth[len('bearer '):] if auth.startswith('bearer ') else None
+                      entry['token'] = ('workflow' if sent == os.environ['WORKFLOW_TOKEN'] else
+                                        'fake' if sent == os.environ['FAKE_TOKEN'] else 'other' if auth else 'none')
+                      body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                      if self.command != 'POST' or self.path != urllib.parse.urlsplit(URL).path:
+                          code, reply = 405, {'message': 'not the stand-in GraphQL endpoint'}
+                      else:
+                          payload = json.loads(body)
+                          entry['op'] = operation(payload['query'])
+                          code, reply = 200, answer(entry['op'], payload.get('variables') or {})
+                  except Exception as error:  # logged, and the run gets an error it cannot pass
+                      entry['op'], code, reply = f'broken: {error!r}', 400, {'message': 'broken request'}
+                  with open(f'{d}/requests.jsonl', 'a') as log:
+                      print(json.dumps(entry), file=log)
+                  data = json.dumps(reply).encode()
+                  self.send_response(code)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(data)))
+                  self.end_headers()
+                  self.wfile.write(data)
+              do_POST = do_GET = do_PUT = do_PATCH = do_DELETE = handle_one
+
+          def problems(case, outcome, flag, url, stdout, requests):
+              token, want_flag = CASES[case]
+              found = [] if outcome == 'failure' else [f'the step should fail, its outcome was {outcome}']
+              if flag != want_flag + '\n':
+                  found.append(f'TASK_GRAPH_USES_WORKFLOW_TOKEN was {flag.strip()!r}, not {want_flag}')
+              if url != URL + '\n':
+                  found.append(f'the action called {url.strip()!r}, not the stand-in {URL}')
+              calls = [(e['method'], e['path'], e['op'], e['token']) for e in requests if e['case'] == case]
+              want = [('POST', urllib.parse.urlsplit(URL).path, op, token) for op in CALLS]
+              if calls != want:
+                  found.append(f'the stand-in got {calls}, not {want}')
+              notes = [line for line in stdout.split('\n') if line.startswith('::error')]
+              message = ERROR + (OWN if want_flag == 'true' else OTHER)
+              if notes != [message]:
+                  found.append(f'the annotations are {notes}, not [{message!r}]')
+              return found
+
+          def stray(requests):
+              """Requests outside the four cases' calls."""
+              path = urllib.parse.urlsplit(URL).path
+              counted = {case: sum(e['case'] == case for e in requests) for case in CASES}
+              return ([e for e in requests if e['case'] not in CASES or e['method'] != 'POST'
+                       or e['path'] != path or e['op'] not in CALLS]
+                      + [f'{n} requests in case {case}, not 4' for case, n in counted.items() if n != 4])
+
+          if sys.argv[1] == 'serve':
+              server = HTTPServer(('127.0.0.1', urllib.parse.urlsplit(URL).port or 443), Stand)
+              tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+              tls.load_cert_chain(f'{d}/cert.pem', f'{d}/key.pem')
+              server.socket = tls.wrap_socket(server.socket, server_side=True)
+              open(f'{d}/ready', 'w').close()
+              server.serve_forever()
+          requests = [json.loads(line) for line in open(f'{d}/requests.jsonl')] if os.path.exists(
+              f'{d}/requests.jsonl') else []
+          case = sys.argv[3]
+          if case == 'all':
+              for e in requests:
+                  print(f"| {e['case']}: {e['method']} {e['path']} {e['op']}, token: {e['token']}")
+              found = stray(requests)
+              for line in found:
+                  print(f'::error title=S11::unexpected: {line}')
+              fine = [e for e in requests if e['case'] in CASES and e['op'] in CALLS]
+              broken = {  # each must be caught
+                  'a request with no case': fine + [dict(fine[0], case=None)],
+                  'a GET': fine[1:] + [dict(fine[0], method='GET')],
+                  'another path': fine[1:] + [dict(fine[0], path='/')],
+                  'an unknown call': fine[1:] + [dict(fine[0], op='unknown')],
+                  'one call fewer': fine[1:],
+              } if len(fine) == 16 else {}
+              missed = [name for name, copy in broken.items() if not stray(copy)]
+              for name in missed:
+                  print(f'::error title=S11 self-test::the check misses: {name}')
+              sys.exit(1 if found or missed or not broken else 0)
+          real = {'outcome': os.environ['OUTCOME'], 'requests': requests}
+          for name in ('flag', 'url', 'stdout'):
+              path = f'{d}/{case}/{name}'
+              real[name] = open(path, encoding='utf-8').read() if os.path.exists(path) else ''
+          print(f"| outcome {real['outcome']}, flag {real['flag'].strip()}, address {real['url'].strip()}")
+          print(''.join(f'| {line}\n' for line in real['stdout'].splitlines()), end='')
+          found = problems(case, **real)
+          for line in found:
+              print(f'::error title=S11 {case}::{line}')
+          own = real['flag'] == 'true\n'
+          right, wrong = (OWN, OTHER) if own else (OTHER, OWN)
+          ours = [e for e in requests if e['case'] == case]
+          broken = {  # each must be caught
+              'the step passed': dict(outcome='success'),
+              'the other flag': dict(flag='false\n' if own else 'true\n'),
+              'another address': dict(url='http://127.0.0.1:8765/graphql\n'),
+              'the other message': dict(stdout=real['stdout'].replace(right, wrong)),
+              'the message without its last word': dict(stdout=real['stdout'].replace(
+                  right, right.rsplit(' ', 1)[0])),
+              'two annotations': dict(stdout=real['stdout'] + ERROR + right + '\n'),
+              'one call fewer': dict(requests=ours[:-1]),
+              'a fifth call': dict(requests=ours + ours[-1:]),
+              'another token': dict(requests=[dict(e, token='other') for e in ours]),
+          }
+          missed = [name for name, change in broken.items() if not problems(case, **{**real, **change})]
+          for name in missed:
+              print(f'::error title=S11 {case} self-test::the check misses: {name}')
+          sys.exit(1 if found or missed else 0)
+          EOF
+          nohup python3 "$d/s11.py" serve "$d" > "$d/server.log" 2>&1 &
+          for _ in $(seq 100); do [ -e "$d/ready" ] && break; sleep 0.2; done
+          [ -e "$d/ready" ] || { cat "$d/server.log"; echo '::error title=S11::the stand-in API did not start'; exit 1; }
+          # The name and the certificate as Python checks them, with no request sent.
+          python3 -c 'import socket, ssl; ssl.create_default_context().wrap_socket(socket.create_connection(("api.github.com", 443), 10), server_hostname="api.github.com").close()' ||
+            { cat "$d/server.log"; echo '::error title=S11::Python does not reach the stand-in as api.github.com'; exit 1; }
+      - id: unset
+        name: S11 token not given (must fail)
+        continue-on-error: true
+        uses: ./
+        env:
+          BASH_ENV: ${{ runner.temp }}/s11/hook.sh
+          S11_CASE: unset
+      - id: empty
+        name: S11 token empty (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ''
+        env:
+          BASH_ENV: ${{ runner.temp }}/s11/hook.sh
+          S11_CASE: empty
+      - id: own
+        name: S11 token the workflow's own, passed in (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ${{ github.token }}
+        env:
+          BASH_ENV: ${{ runner.temp }}/s11/hook.sh
+          S11_CASE: own
+      - id: other
+        name: S11 token another one (must fail)
+        continue-on-error: true
+        uses: ./
+        with:
+          token: ${{ env.FAKE_TOKEN }}
+        env:
+          BASH_ENV: ${{ runner.temp }}/s11/hook.sh
+          S11_CASE: other
+      - name: S11 token not given blames the workflow's own token
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.unset.outcome }}
+        run: python3 "$RUNNER_TEMP/s11/s11.py" check "$RUNNER_TEMP/s11" unset
+      - name: S11 token empty blames the workflow's own token
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.empty.outcome }}
+        run: python3 "$RUNNER_TEMP/s11/s11.py" check "$RUNNER_TEMP/s11" empty
+      - name: S11 the workflow's own token passed in is blamed as the workflow's own
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.own.outcome }}
+        run: python3 "$RUNNER_TEMP/s11/s11.py" check "$RUNNER_TEMP/s11" own
+      - name: S11 another token blames the token input
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.other.outcome }}
+        run: python3 "$RUNNER_TEMP/s11/s11.py" check "$RUNNER_TEMP/s11" other
+      - name: S11 the stand-in got those calls and nothing else
+        if: ${{ !cancelled() }}
+        run: python3 "$RUNNER_TEMP/s11/s11.py" check "$RUNNER_TEMP/s11" all
 
   systems:
     name: S9 ${{ matrix.os }} with its own Python${{ matrix.console == 'ascii' && ', ASCII console' || '' }}
