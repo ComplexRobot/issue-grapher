@@ -99,7 +99,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
 <body>
 <main class="tgp" id="tgp">
   <div class="tgp-head"><h1>issue-grapher settings playground</h1></div>
-  <p class="tgp-intro"><a href="https://github.com/ComplexRobot/issue-grapher">issue-grapher</a> draws a repo's task issues as a dependency chart; this page shows what each setting does, on ten sample issues.</p>
+  <p class="tgp-intro"><a href="https://github.com/ComplexRobot/issue-grapher" target="_blank" rel="noopener noreferrer">issue-grapher</a> draws a repo's task issues as a dependency chart; this page shows what each setting does, on ten sample issues.</p>
   <p class="tgp-intro">When the chart looks right, copy the settings you changed into your workflow's <code>config</code> input, or keep all of them in a JSON file of your repo named by the action's <code>config-file</code> input. Both forms are below the chart.</p>
   <p class="tgp-note">The preview uses Mermaid 12.3.0 and the fonts on this device; GitHub's own renderer can differ slightly.</p>
   <p class="tgp-load" id="tgp-load" hidden>The chart library (Mermaid) could not be loaded from cdn.jsdelivr.net, so there is no preview. The settings, the workflow lines, the settings file and the Mermaid source still work.</p>
@@ -126,7 +126,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
             <button type="button" id="tgp-copywf">Copy these lines</button>
             <span class="said" id="tgp-saidwf" role="status"></span>
           </div>
-          <p class="tgp-how" id="tgp-wfhow">Only the settings you changed. Paste these lines into the <code>with:</code> block of the action's step in your workflow, right below the <code>token:</code> line; they are indented to fit the example workflow in the README.</p>
+          <p class="tgp-how" id="tgp-wfhow">Only the settings you changed. Paste these lines into the <code>with:</code> block of the action's step in your workflow, right below the <code>token:</code> line. If the step already has <code>config:</code> lines, like the README's example, replace them with these. They are indented to fit the example workflow in the README.</p>
           <pre class="tgp-code" id="tgp-wf"></pre>
           <p class="tgp-how" id="tgp-wfnone" hidden>Nothing to add: every setting is at its default, so your workflow needs no <code>config</code> input.</p>
         </div>
@@ -137,7 +137,7 @@ code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background
             <button type="button" id="tgp-download">Download the file</button>
             <span class="said" id="tgp-said" role="status"></span>
           </div>
-          <p class="tgp-how">All settings, changed or not. Save them as a JSON file anywhere in your repo, and name that file in the action's <code>config-file</code> input, for example <code>config-file: .github/graph.json</code>. Settings in <code>config</code>, if you use both, apply on top of the file.</p>
+          <p class="tgp-how">All settings, changed or not. Save them as a JSON file anywhere in your repo, and name that file in the action's <code>config-file</code> input, for example <code>config-file: .github/graph.json</code>. If the step already has a <code>config-file:</code> line, change its path instead of adding a second one. Settings in <code>config</code>, if you use both, apply on top of the file.</p>
           <details id="tgp-cfgbox"><summary>The settings file</summary><pre id="tgp-cfg"></pre></details>
         </div>
         <details id="tgp-diffbox"><summary>Changed settings (<span id="tgp-ndiff">0</span>)</summary><ul class="diff" id="tgp-diff"></ul></details>
@@ -853,6 +853,8 @@ function paintMsg() {
     !M ? 'No preview: Mermaid did not load.' : S.drawn ? 'The chart matches the settings.' : 'Drawing...';
   $('tgp-ms').textContent = S.ms === null ? '' : 'drawn in ' + Math.round(S.ms) + ' ms';
 }
+// The page's one other outside link, the intro's link to the repo, has the same target and rel
+// in the HTML above.
 // The boxes are links, as on GitHub: each opens its issue in a new tab, so this page and the
 // settings being tried stay open. Mermaid draws them as SVG <a xlink:href>, which honor target
 // and rel; noopener keeps the opened page from reaching this one through window.opener.
