@@ -68,13 +68,15 @@ Issues closed as "not planned" or as a duplicate are left off, with their arrows
 
 ## Set it up
 
-1. Create a label named `task`. Labels are the tags you can put on issues.
+1. Create the labels `task` and `in-progress`. Labels are the tags you can put on issues.
 2. In your repo's Settings, turn on Discussions. Keep the `Announcements` category, which GitHub adds by default.
 3. Make a token that lets the workflow write the discussion. The workflow's own token cannot.
-   - From the repo owner's account, create a fine-grained personal access token for your repo. A token is a key that acts as your account.
-   - Give it the permissions **Discussions: Read and write** and **Issues: Read-only**. A GitHub App token works too, with the same access.
+   - Create a fine-grained personal access token for your repo, with the repo's owner as its resource owner. A token is a key that acts as your account.
+   - Give it the permissions **Discussions: Read and write** and **Issues: Read-only**.
    - Save it as a repository secret named `TASK_GRAPH_TOKEN`, under Settings, Secrets and variables, Actions. A secret is a password the workflow can read.
    - If the token has an expiry date, put a new one in the secret before then.
+
+   A GitHub App with the same permissions works too. Its token is made in each run, as in [this repo's workflow](.github/workflows/task-graph.yml).
 4. Add this file to your default branch, usually `main`, as `.github/workflows/task-graph.yml`:
 
    ```yaml
@@ -110,7 +112,7 @@ To try your settings without writing anything, add `dry-run: true` under `with`.
 
 To keep settings in a JSON file in your repo, name it in the `config-file` input. The action gets the file in one of two ways, and either works:
 
-- Through the GitHub API, with no checkout step. The action fetches the file at the commit that started the workflow run.
+- Through the GitHub API, with no checkout step. The action fetches the file at the run's commit, which for issue events is the newest commit on the default branch.
 - From a checkout. If an `actions/checkout` step comes before the action, the action reads the file from disk. If an earlier step in the job wrote or changed the file, the action uses that version.
 
 The action looks on disk first. It fetches the file only when there is no copy on disk.
@@ -192,7 +194,7 @@ Without a working Python 3.6 or newer, the run stops with `No Python found`, `No
 
 ### Where it runs
 
-It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. It needs Python 3.6 or newer. It is tested on Python 3.6 to 3.16.
+It works on GitHub's Linux, Windows and macOS runners, such as `ubuntu-latest`, `windows-latest` and `macos-latest`. It uses the Python already on them and installs nothing. It needs Python 3.6 or newer. It is tested on Python 3.6 to 3.15, and on the 3.16 pre-release.
 
 It needs bash on the runner. GitHub's own runners have it. In a job container, install bash and Python first, for example `apk add bash python3` on Alpine.
 
@@ -290,7 +292,7 @@ Viewers see the first font in the list that their browser has. Labels, category 
 For example, this hides the Done table and keeps the other three:
 
 ```json
-"page": { "tables": ["in_progress", "ready", "blocked"] }
+{ "page": { "tables": ["in_progress", "ready", "blocked"] } }
 ```
 
 The settings playground leaves out the `page` settings.
@@ -305,13 +307,18 @@ Only the newest 50 log comments stay. Set `discussion.history_max` to another nu
 
 The action deletes and edits only log comments that its own `token` account wrote, never other comments or the post with the chart. If you later change `token` to another account, the log comments of the old one are no longer cleaned up. If adding the log comment fails after the chart was updated, that entry is missing from the log.
 
-Like the post, a log comment holds at most 65,536 characters. If the chart is too big, only a run that would change the post fails. It stops before writing anything and says what to change.
+Like the post, a log comment holds at most 65,536 characters. If the comment would be too big, only a run that would change the post fails. It stops before writing anything and says what to change.
 
 ## Good to know
 
 - Do not edit the discussion by hand. The next workflow run replaces its text.
-- Only the repo owner can pin the discussion, by hand.
+- Only people with triage access or higher can pin the discussion, by hand.
 
 ## For developers
 
 `action.yml` defines the action and runs `render.py`. [AGENTS.md](AGENTS.md) has the commands and a preview that writes nothing.
+
+## Notes
+
+- A chart too big for the post fails every run, dry runs included.
+- If you add a checkout step to the workflow from step 4, also add `contents: read` under `permissions`. Without it, the checkout fails in a private repo.
