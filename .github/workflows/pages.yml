@@ -36,6 +36,10 @@ jobs:
             echo '::error::_site/index.html is missing, empty or not the playground page'
             exit 1
           fi
+      # The page's JavaScript must draw what render.py draws, or nothing is published. It runs
+      # on the runner's own Node (no npm packages).
+      - name: Check the page against render.py
+        run: python3 playground/check.py
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
