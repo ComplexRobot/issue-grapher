@@ -1159,6 +1159,7 @@ def main(argv=None):
     args = parser.parse_args([as_text(a) for a in sys.argv[1:]] if argv is None else argv)
     environ, summary, posted = {k: as_text(v) for k, v in os.environ.items()}, False, None
     pick = lambda flag, variable: environ.get(variable) if flag is None else flag
+    warnings = []  # set once rendered; a failure after that keeps them in its summary too
     try:
         summary = switch(environ, 'summary', True)
         dry_run = args.dry_run or switch(environ, 'dry-run', False)
@@ -1242,7 +1243,8 @@ def main(argv=None):
         if summary:  # a code span, fenced longer than any backtick run, so nothing renders
             fence = '`' * (max(map(len, re.findall('`+', message)), default=0) + 1)
             append(environ, 'GITHUB_STEP_SUMMARY', f'error: {fence} {message} {fence}\n' + (
-                f'\nTask graph: [{posted}]({posted})\n' if posted else ''))
+                f'\nTask graph: [{posted}]({posted})\n' if posted else '')
+                   + ''.join(f'\nWarning: {text}\n' for text in warnings))
         return 1
     return 0
 
