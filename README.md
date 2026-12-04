@@ -162,7 +162,7 @@ All inputs are optional.
 | `dry-run` | `true` draws the chart on the summary page and writes nothing. With `summary` set to `false`, the chart is only in the log | `false` |
 | `summary` | `true` puts the link and the chart on the summary page of the workflow run. That is the page that opens when you click a workflow run on the Actions tab. `false` leaves them off | `true` |
 
-A blocker in another repo shows on the chart only if `token` can see that repo. For a blocker in another private repo, give your token **Issues: Read-only** there too.
+A blocker in another repo shows on the chart only if `token` can see that repo. For a blocker in another private repo, give your token **Issues: Read-only** there too. Without it, an open blocker there shows as a dashed `Hidden blocker` box, its task counts as blocked, and the run warns.
 
 ### Outputs
 

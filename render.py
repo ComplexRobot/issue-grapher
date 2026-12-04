@@ -183,6 +183,7 @@ query($owner: String!, $name: String!, $label: String!, $after: String) {
       nodes {
         id number title url state stateReason
         labels(first: 100) { nodes { name } }
+        issueDependenciesSummary { blockedBy }
         blockedBy(first: 50) {
           pageInfo { hasNextPage endCursor }
           nodes { number title url state stateReason repository { nameWithOwner } }
@@ -192,6 +193,11 @@ query($owner: String!, $name: String!, $label: String!, $after: String) {
   }
 }
 '''
+# GitHub leaves out a blocker the token cannot read (in a private repo it has no access to), but
+# the summary's blockedBy counts every open blocker. A server without the summary field (an older
+# GitHub Enterprise Server) gets the query again without it, and no blocker counts as unread.
+NO_SUMMARY = "Field 'issueDependenciesSummary' doesn't exist"
+ISSUES_QUERY_NO_SUMMARY = ISSUES_QUERY.replace('        issueDependenciesSummary { blockedBy }\n', '')
 BLOCKED_BY_QUERY = '''
 query($id: ID!, $after: String) {
   node(id: $id) {
@@ -488,7 +494,7 @@ def status_of(issue, in_progress_label):
         return 'hidden' if is_hidden(issue) else 'done'
     if in_progress_label.lower() in (label.lower() for label in issue['labels']):
         return 'in_progress'
-    if any(b['state'] == 'OPEN' for b in issue['blockedBy']):
+    if issue.get('unread') or any(b['state'] == 'OPEN' for b in issue['blockedBy']):
         return 'blocked'
     return 'ready'
 
@@ -501,11 +507,32 @@ def node_key(item, repo):
 
 def node_id(key, status, others):
     """Mermaid id: i<n> for a task, x<n> for an external issue of this repo,
-    x<k>_<n> for issue n of the k-th other repo in `others`."""
+    x<k>_<n> for issue n of the k-th other repo in `others`, h<n> for task n's unread blockers."""
     other, other_repo, number = key
     if other:
         return f'x{others.index(other_repo) + 1}_{number}'
+    if other_repo == UNREAD:
+        return f'h{number}'
     return f'x{number}' if status == 'external' else f'i{number}'
+
+
+# A task's open blockers that the token cannot read: one box per task, keyed (False, UNREAD, n)
+# so it sorts after this repo's issues, with no number, repo name or link.
+UNREAD = 'unread'
+
+
+def unread_text(n):
+    """The unread blockers' box text."""
+    return 'Hidden blocker' if n == 1 else f'{n} hidden blockers'
+
+
+def unread_warning(number, n):
+    """The warning for task `number` with `n` open blockers the token cannot read."""
+    return (f'#{number} has {count(n, "blocker")} this token cannot read. ' + (
+        "It is drawn as a hidden blocker. To show it, give the token read access to that "
+        "repository's issues." if n == 1 else
+        f"They are drawn as one box, {n} hidden blockers. To show them, give the token read "
+        "access to those repositories' issues."))
 
 
 def prefix(item, repo):
@@ -539,14 +566,20 @@ def render(issues, config, counts=None):
             if not internal:
                 nodes[key] = (blocker, 'external')
             edges.add((task_key, key))
+        if task.get('unread'):  # drawn like an external blocker, still open
+            key = (False, UNREAD, task['number'])
+            nodes[key] = ({'number': task['number'], 'title': unread_text(task['unread']),
+                           'url': None, 'state': 'OPEN', 'repo': repo}, 'external')
+            edges.add((task_key, key))
     if counts is not None:
-        counts.update(boxes=len(nodes), arrows=len(edges))
+        counts.update(boxes=len(nodes), arrows=len(edges), unread=[
+            (key[2], drawn[key[2]]['unread']) for key in sorted(nodes) if key[1] == UNREAD])
     # The statuses of the closed boxes: done tasks and closed external blockers.
     closed = {s for item, s in nodes.values() if item['state'] == 'CLOSED'}
     # The settings that can still shrink the output, for the size guards' hints.
     done = ['set show_done to false'] if config['show_done'] and closed else []
     titles = ['lower title_max'] if config['title_max'] > 1 and any(
-        len(item['title']) > 1 for item, _ in nodes.values()) else []
+        len(item['title']) > 1 for key, (item, _) in nodes.items() if key[1] != UNREAD) else []
     boxes = lambda: [step for step, change in BOX_STEPS if nodes and len(diagram_text(
         nodes, edges, repo, {**config, **change})) < len(diagram_text(nodes, edges, repo, config))]
     if len(edges) > MAX_EDGES:
@@ -663,8 +696,10 @@ def diagram_text(nodes, edges, repo, config):
         # A Markdown label with show_status, or for the REPO_CSS hook on a box with a name.
         markdown = config['show_status'] or bool(name)
         escape = markdown_label_text if markdown else mermaid_text
-        label, name = escape(shorten(item['title'], config['title_max'])), escape(name)
-        number = f'#{item["number"]}' if config['show_numbers'] else ''
+        unread = key[1] == UNREAD  # its text is not a title: never cut, and no number
+        title = item['title'] if unread else shorten(item['title'], config['title_max'])
+        label, name = escape(title), escape(name)
+        number = f'#{item["number"]}' if config['show_numbers'] and not unread else ''
         number = escape(number) if markdown else number
         own_line = config['number_on_own_line']
         if name and own_line:
@@ -689,7 +724,8 @@ def diagram_text(nodes, edges, repo, config):
     if edges and link:
         lines.append('  linkStyle default ' + ','.join(link))
     for key in keys:
-        lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
+        if key[1] != UNREAD:
+            lines.append(f'  click {ids[key]} "{nodes[key][0]["url"]}"')
     for name in STATUSES:
         css = emitted(config, 'css', name)
         if css:  # an empty classDef is a syntax error; the class works without one
@@ -718,7 +754,8 @@ def tables(tasks, status, repo, page):
             if name == 'blocked':
                 waits = sorted((b for b in item['blockedBy'] if b['state'] == 'OPEN'),
                                key=lambda b: node_key(b, repo))
-                rows[-1].append(', '.join(prefix(b, repo) for b in waits))
+                rows[-1].append(', '.join([prefix(b, repo) for b in waits] + (
+                    [unread_text(item['unread']).lower()] if item.get('unread') else [])))
         table = '\n'.join('| ' + ' | '.join(row) + ' |' for row in rows)
         heading = TABLES[name] + (f' ({len(items)})' if page['show_counts'] else '')
         out.append(f'<details><summary>{heading}</summary>\n\n{table}\n\n</details>'
@@ -867,9 +904,15 @@ def next_cursor(connection):
 
 def fetch_issues(api, label):
     """Every open and closed issue with `label`, with all its blockers."""
-    issues, after = [], None
+    issues, after, document = [], None, ISSUES_QUERY
     while True:
-        repository = api.repository('issues query', ISSUES_QUERY, label=label, after=after)
+        try:
+            repository = api.repository('issues query', document, label=label, after=after)
+        except Fail as error:  # once, on a server without the summary field
+            if document != ISSUES_QUERY or NO_SUMMARY not in str(error):
+                raise
+            document = ISSUES_QUERY_NO_SUMMARY
+            continue
         connection = repository.get('issues')
         for node in nodes_of(connection):
             issues.append(issue_record(api, node, repository['nameWithOwner']))
@@ -879,7 +922,8 @@ def fetch_issues(api, label):
 
 
 def issue_record(api, node, repo):
-    """Plain dict for one issue, paging its blockedBy list to the end."""
+    """Plain dict for one issue, paging its blockedBy list to the end; 'unread', when above 0,
+    is how many of its open blockers the token cannot read."""
     def common(item):
         return {'number': item['number'], 'title': item['title'], 'url': item['url'],
                 'state': item['state'], 'stateReason': item.get('stateReason')}
@@ -890,10 +934,13 @@ def issue_record(api, node, repo):
         data = api.query('blockedBy query', BLOCKED_BY_QUERY, id=node['id'], after=after)
         connection = (data.get('node') or {}).get('blockedBy')
         blockers, after = blockers + nodes_of(connection), next_cursor(connection)
-    return {**common(node), 'repo': repo,
-            'labels': [label['name'] for label in nodes_of(node.get('labels'))],
-            'blockedBy': [{**common(b), 'repo': b['repository']['nameWithOwner']} for b in blockers
-                          if (b.get('repository') or {}).get('nameWithOwner')]}
+    record = {**common(node), 'repo': repo,
+              'labels': [label['name'] for label in nodes_of(node.get('labels'))],
+              'blockedBy': [{**common(b), 'repo': b['repository']['nameWithOwner']}
+                            for b in blockers if (b.get('repository') or {}).get('nameWithOwner')]}
+    total = (node.get('issueDependenciesSummary') or {}).get('blockedBy')
+    unread = total - sum(b['state'] == 'OPEN' for b in blockers) if type(total) is int else 0
+    return dict(record, unread=unread) if unread > 0 else record
 
 
 def write_discussion(api, discussion, body, log=None, refuse=None):
@@ -1019,12 +1066,14 @@ def count(n, word, words=None):
 
 
 def issue_counts(issues):
-    """The `issues:` line: task issues, the other issues they wait on, and blocked-by links."""
+    """The `issues:` line: task issues, the other issues they wait on, blocked-by links, and the
+    open blockers the token cannot read, when there are any."""
     tasks = {(i['repo'].lower(), i['number']) for i in issues}
     outside = {(b['repo'].lower(), b['number']) for i in issues for b in i['blockedBy']} - tasks
     links = sum(len(i['blockedBy']) for i in issues)
+    unread = sum(i.get('unread', 0) for i in issues)
     return (f'issues: {count(len(issues), "task")}, {count(len(outside), "outside issue")}, '
-            f'{count(links, "link")}')
+            f'{count(links, "link")}' + (f', {count(unread, "hidden blocker")}' if unread else ''))
 
 
 def switch(environ, name, default):
@@ -1098,6 +1147,10 @@ def main(argv=None):
         body = render(issues, config, counts)
         print(f'graph: {count(counts["boxes"], "box", "boxes")}, '
               f'{count(counts["arrows"], "arrow")}')
+        warnings = [unread_warning(*pair) for pair in counts.get('unread', ())]
+        for text in warnings:  # a run annotation on GitHub, as an error's
+            print('::warning title=Task graph::' + text if environ.get('GITHUB_ACTIONS') == 'true'
+                  else 'warning: ' + text)
         # The summary shows the graph as the discussion does, or the line standing in for it;
         # a discussion.history comment holds the same.
         chart = re.search(r'^```mermaid\n.*?^```$', body, re.S | re.M)
@@ -1149,7 +1202,8 @@ def main(argv=None):
         print(done)
         append(environ, 'GITHUB_OUTPUT', ''.join(f'{k}={v}\n' for k, v in outputs.items()))
         if summary:
-            append(environ, 'GITHUB_STEP_SUMMARY', f'{link}\n\n{chart}\n')
+            append(environ, 'GITHUB_STEP_SUMMARY', f'{link}\n\n'
+                   + ''.join(f'Warning: {text}\n\n' for text in warnings) + f'{chart}\n')
     except Fail as error:
         message = one_line(str(error))
         if environ.get('GITHUB_ACTIONS') == 'true':  # a run annotation, escaped as GitHub asks

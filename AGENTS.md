@@ -11,9 +11,9 @@ Only issues labeled `task` are tasks.
 | Done | Closed for any reason except not planned or duplicate. A closed External blocker keeps its dashed border. Left out of the graph, with its arrows, while `show_done` is false |
 | In progress | Open and labeled `in-progress` |
 | Ready | Open, not `in-progress`, and every blocker is closed |
-| Blocked | Open, not `in-progress`, and at least one blocker is open |
+| Blocked | Open, not `in-progress`, and at least one blocker is open, even one the token cannot read |
 | Hidden | Closed as not planned or duplicate. Dropped with its arrows |
-| External | An open blocker without the `task` label, or in another repository. Drawn with a dashed border by default |
+| External | An open blocker without the `task` label, or in another repository. Drawn with a dashed border by default. Open blockers the token cannot read are one `Hidden blocker` box per task, with no link |
 
 ## Output
 The graph is the Live dependency graph discussion in the Announcements category. The run finds it by category and by the marker `<!-- task-graph:generated -->` at the start of the body, and creates it if none exists. Never edit its body by hand. The next run overwrites it. With `discussion.history` on, a run that creates or updates it then adds a comment holding the body's Mermaid block, or the line standing in for it, then deletes such comments written by the `token` account past the newest `discussion.history_max` (null keeps all), turning the oldest into one note while `discussion.history_notice` is on.
