@@ -258,7 +258,7 @@ A color is a color name such as `navy`, or a hex code such as `#1f2937`.
 | `labels.in_progress` | the label that marks a task in progress | `in-progress` |
 | `discussion.category` | the Discussions category for the chart | `Announcements` |
 | `discussion.title` | the discussion's title. A run renames the discussion when its title differs | `Live dependency graph` |
-| `discussion.history` | `true` adds a comment with the graph each time a run creates or updates the post, even if only its title, tables or a setting changed, as a dated log, `false` adds none | `false` |
+| `discussion.history` | `true` adds a comment with the graph each time a run creates or updates the post, even if only its title, tables or a setting changed, as a log, `false` adds none | `false` |
 | `discussion.history_max` | a whole number, 1 or more. Keeps only this many log comments and deletes older ones. `null` keeps all | `50` |
 | `discussion.history_notice` | `true` leaves a short note at the top of the log saying older comments are deleted, `false` leaves none | `true` |
 
@@ -299,11 +299,13 @@ The settings playground leaves out the `page` settings.
 
 ### Keep a log of changes
 
-With `{"discussion": {"history": true}}` in your settings, each workflow run that creates or updates the discussion post adds a dated comment with the chart under it, even if only the title, the tables or a setting changed.
+With `{"discussion": {"history": true}}` in your settings, each workflow run that creates or updates the discussion post adds a comment with the chart under it, even if only the title, the tables or a setting changed.
 
 Only the newest 50 log comments stay. Set `discussion.history_max` to another number, or `null` to keep all. The oldest becomes a short note that explains the cleanup, or is deleted too if `discussion.history_notice` is `false`.
 
 The action deletes and edits only log comments that its own `token` account wrote, never other comments or the post with the chart. If you later change `token` to another account, the log comments of the old one are no longer cleaned up. If adding the log comment fails after the chart was updated, that entry is missing from the log.
+
+Like the post, a log comment holds at most 65,536 characters. If the chart is too big, only a run that would change the post fails. It stops before writing anything and says what to change.
 
 ## Good to know
 
